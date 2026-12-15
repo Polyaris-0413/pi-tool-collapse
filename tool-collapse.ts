@@ -33,6 +33,7 @@ AssistantMessageComponent.prototype.updateContent = function (
 
 type EditorArgs = ConstructorParameters<typeof CustomEditor>;
 type RenderTheme = { fg(token: string, text: string): string };
+type BranchEntry = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>[number];
 
 class CollapseEditor extends CustomEditor {
 	readonly bindings: EditorArgs[2];
@@ -79,37 +80,55 @@ export default function (pi: ExtensionAPI) {
 	let ctxRef: ExtensionContext | undefined;
 	let tuiRef: { requestRender(): void } | undefined;
 	let appendedForMessage = false;
-	const branchCache = new Map<string, { leafId: string | null | undefined; counts: TurnCounts }>();
+	const branchCache = new Map<string, { leafId: string | null | undefined; counts: TurnCounts | null }>();
 
-	// 组以内含可见 text 的 assistant 消息（含该消息）或用户消息等边界结束；
-	// 组内只有最后一个 entry 渲染整组计数，其余 entry 渲染为空。
-	const branchCountsFor = (entryId: string): TurnCounts => {
+	const isCollapseEntry = (entry: BranchEntry): boolean =>
+		entry.type === "custom" && entry.customType === ENTRY_TYPE;
+
+	const isGroupEnd = (entry: BranchEntry): boolean => {
+		if (entry.type === "message") {
+			const message = entry.message;
+			if (message.role === "assistant") return hasVisibleText(message.content);
+			return message.role !== "toolResult";
+		}
+		return entry.type === "custom_message" || entry.type === "compaction" || entry.type === "branch_summary";
+	};
+
+	// 当前组已锚定过 entry 时，后续 assistant 消息复用该 entry；
+	// 组内若有多条 entry（旧会话），只有最后一条返回组件，其余返回 undefined，
+	// 否则 pi 会为每个返回组件的 entry 添加一个空行 Spacer。
+	const hasOpenEntry = (): boolean => {
+		const manager = ctxRef?.sessionManager ?? reloadHolder()[RELOAD_SESSION];
+		const branch = manager?.getBranch() ?? [];
+		for (let i = branch.length - 1; i >= 0; i--) {
+			const entry = branch[i]!;
+			if (isCollapseEntry(entry)) return true;
+			if (isGroupEnd(entry)) return false;
+		}
+		return false;
+	};
+
+	const branchCountsFor = (entryId: string): TurnCounts | null => {
 		const manager = ctxRef?.sessionManager ?? reloadHolder()[RELOAD_SESSION];
 		const leafId = manager?.getLeafId();
 		const cached = branchCache.get(entryId);
 		if (cached && cached.leafId === leafId) return cached.counts;
-		const counts = zeroCounts();
 		const branch = manager?.getBranch() ?? [];
 		const index = branch.findIndex((entry) => entry.id === entryId);
+		let counts: TurnCounts | null = zeroCounts();
 		if (index !== -1) {
-			const isGroupEnd = (entry: (typeof branch)[number]): boolean => {
-				if (entry.type === "message") {
-					const message = entry.message;
-					if (message.role === "assistant") return hasVisibleText(message.content);
-					return message.role !== "toolResult";
-				}
-				return entry.type === "custom_message" || entry.type === "compaction" || entry.type === "branch_summary";
-			};
 			let lastInGroup = true;
 			for (let i = index + 1; i < branch.length; i++) {
 				const entry = branch[i]!;
-				if (entry.type === "custom" && entry.customType === ENTRY_TYPE) {
+				if (isCollapseEntry(entry)) {
 					lastInGroup = false;
 					break;
 				}
 				if (isGroupEnd(entry)) break;
 			}
-			if (lastInGroup) {
+			if (!lastInGroup) {
+				counts = null;
+			} else {
 				let start = 0;
 				for (let i = index - 1; i >= 0; i--) {
 					if (isGroupEnd(branch[i]!)) {
@@ -119,7 +138,7 @@ export default function (pi: ExtensionAPI) {
 				}
 				for (let i = start; i < branch.length; i++) {
 					const entry = branch[i]!;
-					if (entry.type === "custom" && entry.customType === ENTRY_TYPE) continue;
+					if (isCollapseEntry(entry)) continue;
 					if (entry.type === "message") {
 						const message = entry.message;
 						if (message.role === "assistant") {
@@ -143,10 +162,12 @@ export default function (pi: ExtensionAPI) {
 		const legacy = normalizeCounts(entry.data);
 		const live = isLiveEntry(entry.data);
 		const initial = branchCountsFor(entry.id);
+		if (initial === null) return undefined;
 		if (!live && summarySegments(initial).length === 0 && summarySegments(legacy).length === 0) return undefined;
 		return new SummaryLine(
 			() => {
 				const counts = branchCountsFor(entry.id);
+				if (counts === null) return legacy;
 				return summarySegments(counts).length > 0 ? counts : legacy;
 			},
 			theme,
@@ -167,9 +188,10 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("message_update", (event, ctx) => {
 		ctxRef = ctx;
-		if (appendedForMessage || event.message.role !== "assistant") return;
+		if (event.message.role !== "assistant") return;
 		if (summarySegments(countTurn(event.message.content)).length === 0) return;
 		appendedForMessage = true;
+		if (hasOpenEntry()) return;
 		pi.appendEntry(ENTRY_TYPE, { v: LIVE_REVISION });
 	});
 

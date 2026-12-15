@@ -173,7 +173,7 @@ test("entry 计数随其后追加的 assistant 消息增长（缓存按 leaf 失
 	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <muted>Thinking</muted><dim> × 1</dim><dim> · </dim><muted>Read</muted><dim> × 2</dim>");
 });
 
-test("同组无可见 text 的 assistant 消息合并显示在最后一个 entry 上，较早 entry 渲染为空", () => {
+test("旧会话同组多条 entry 仅最后一条渲染，较早 entry 返回 undefined 避免宿主添加空行", () => {
 	const harness = createHarness();
 	const branch = [
 		{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } },
@@ -182,7 +182,7 @@ test("同组无可见 text 的 assistant 消息合并显示在最后一个 entry
 		assistant("a2", [{ type: "toolCall", name: "bash" }]),
 	];
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
-	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), undefined);
 	assert.equal(
 		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
 		" <muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
@@ -204,7 +204,7 @@ test("含可见 text 的 assistant 消息结束当前组，后续消息另起一
 		assistant("a3", [{ type: "toolCall", name: "read" }, { type: "text", text: "第二段" }]),
 	];
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
-	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), undefined);
 	assert.equal(
 		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
 		" <muted>Thinking</muted><dim> × 2</dim><dim> · </dim><muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
@@ -225,7 +225,7 @@ test("仅空白 text 不结束组；组尾可以是无 entry 的纯 text 消息"
 		assistant("a3", [{ type: "text", text: "完成" }]),
 	];
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
-	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), undefined);
 	assert.equal(
 		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
 		" <muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
@@ -243,7 +243,7 @@ test("组内无可见 text 时最后 entry 仍渲染，并在用户消息处截�
 		assistant("a3", [{ type: "toolCall", name: "edit" }]),
 	];
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
-	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), undefined);
 	assert.equal(
 		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
 		" <muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
@@ -265,33 +265,82 @@ test("custom_message 边界截止当前组", () => {
 	);
 });
 
-test("同组追加新 entry 后，旧 entry 隐藏、新 entry 实时显示合并计数", () => {
+test("同组后续 assistant 消息复用已有 entry，不追加新 entry 且实时累加计数", () => {
 	const harness = createHarness();
 	const branch: BranchEntry[] = [];
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	const messageStart = harness.handlers.get("message_start")!;
+	const messageUpdate = harness.handlers.get("message_update")!;
 	const ctx = harness.makeCtx("tui").ctx;
 
-	harness.handlers.get("message_update")!(
+	messageStart({ message: { role: "assistant", content: [] } }, ctx);
+	messageUpdate(
 		{ message: { role: "assistant", content: [{ type: "toolCall", name: "read" }] } },
 		ctx,
 	);
+	messageUpdate(
+		{ message: { role: "assistant", content: [{ type: "toolCall", name: "read" }] } },
+		ctx,
+	);
+	assert.equal(harness.appendedEntries.length, 1);
 	branch.push(assistant("a1", [{ type: "toolCall", name: "read" }]));
 	assert.equal(
 		renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(),
 		" <muted>Read</muted><dim> × 1</dim>",
 	);
 
-	harness.handlers.get("message_start")!({ message: { role: "assistant", content: [] } }, ctx);
-	harness.handlers.get("message_update")!(
+	messageStart({ message: { role: "assistant", content: [] } }, ctx);
+	messageUpdate(
 		{ message: { role: "assistant", content: [{ type: "toolCall", name: "bash" }] } },
 		ctx,
 	);
+	assert.equal(harness.appendedEntries.length, 1);
 	branch.push(assistant("a2", [{ type: "toolCall", name: "bash" }]));
-	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
 	assert.equal(
-		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
+		renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(),
 		" <muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
 	);
+});
+
+test("可见 text 与用户消息边界后，下一条含折叠内容的 assistant 消息追加新 entry", () => {
+	const harness = createHarness();
+	const branch: BranchEntry[] = [];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	const messageStart = harness.handlers.get("message_start")!;
+	const messageUpdate = harness.handlers.get("message_update")!;
+	const ctx = harness.makeCtx("tui").ctx;
+
+	messageStart({ message: { role: "assistant", content: [] } }, ctx);
+	messageUpdate(
+		{ message: { role: "assistant", content: [{ type: "thinking", thinking: "x" }] } },
+		ctx,
+	);
+	assert.equal(harness.appendedEntries.length, 1);
+	branch.push(assistant("a1", [{ type: "thinking", thinking: "x" }, { type: "text", text: "第一段" }]));
+
+	messageStart({ message: { role: "assistant", content: [] } }, ctx);
+	messageUpdate(
+		{ message: { role: "assistant", content: [{ type: "toolCall", name: "bash" }] } },
+		ctx,
+	);
+	assert.equal(harness.appendedEntries.length, 2);
+	branch.push(assistant("a2", [{ type: "toolCall", name: "bash" }]));
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Thinking</muted><dim> × 1</dim>",
+	);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Bash</muted><dim> × 1</dim>",
+	);
+
+	branch.push(user("u1"));
+	messageStart({ message: { role: "assistant", content: [] } }, ctx);
+	messageUpdate(
+		{ message: { role: "assistant", content: [{ type: "toolCall", name: "read" }] } },
+		ctx,
+	);
+	assert.equal(harness.appendedEntries.length, 3);
 });
 
 test("旧版 entry 用 data 兜底渲染，全 0 旧版 entry 不渲染", () => {
@@ -372,36 +421,31 @@ test("助手消息流式出现 thinking/toolCall 时立即追加一条 entry，�
 	assert.equal(harness.appendedEntries.length, 1);
 });
 
-test("每条 assistant 消息各追加一条 entry，同一条消息内只追加一次；agent_settled 与用户消息也重置", () => {
+test("同一条消息内只追加一次；用户消息与 custom_message 边界后追加新 entry", () => {
 	const harness = createHarness();
-	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", []).ctx);
+	const branch: BranchEntry[] = [];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
 	const messageStart = harness.handlers.get("message_start")!;
 	const messageUpdate = harness.handlers.get("message_update")!;
-	const settled = harness.handlers.get("agent_settled")!;
 	const ctx = harness.makeCtx("tui").ctx;
 	const thinking = { message: { role: "assistant", content: [{ type: "thinking", thinking: "x" }] } };
-	const assistantStart = () => messageStart({ message: { role: "assistant", content: [] } }, ctx);
 
-	assistantStart();
+	messageStart({ message: { role: "assistant", content: [] } }, ctx);
 	messageUpdate(thinking, ctx);
 	messageUpdate(thinking, ctx);
 	assert.equal(harness.appendedEntries.length, 1);
 
-	assistantStart();
-	messageUpdate({ message: { role: "assistant", content: [{ type: "toolCall", name: "bash" }] } }, ctx);
+	branch.push(user("u1"));
+	messageUpdate(thinking, ctx);
 	assert.equal(harness.appendedEntries.length, 2);
 
-	settled({ aborted: false }, ctx);
+	branch.push({ type: "custom_message", id: "m1" });
 	messageUpdate(thinking, ctx);
 	assert.equal(harness.appendedEntries.length, 3);
 
-	messageStart({ message: { role: "user", content: [] } }, ctx);
-	messageUpdate(thinking, ctx);
-	assert.equal(harness.appendedEntries.length, 4);
-
 	messageStart({ message: { role: "toolResult", content: [] } }, ctx);
 	messageUpdate({ message: { role: "assistant", content: [{ type: "toolCall", name: "read" }] } }, ctx);
-	assert.equal(harness.appendedEntries.length, 4);
+	assert.equal(harness.appendedEntries.length, 3);
 });
 
 test("turn_end 与 agent_settled 触发重绘，使摘要行反映最新计数", () => {
