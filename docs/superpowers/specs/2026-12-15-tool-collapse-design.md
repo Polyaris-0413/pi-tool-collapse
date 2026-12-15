@@ -4,19 +4,26 @@
 
 ## 意图与原因
 
-把每条 assistant 消息里的 thinking 提示和工具调用行累计折叠成一行计数摘要，减少刷屏。一次回复内可能有多个 assistant 消息（每次模型请求 + 工具执行），每条含折叠内容的 assistant 消息各产生一行，位于该消息开头（即折叠内容所在位置）。
+把每组连续 assistant 消息（以含可见 text 块的消息结尾）里的 thinking 提示和工具调用行累计折叠成一行计数摘要，减少刷屏。没有 text 块的中间 assistant 消息（只有 thinking/toolCall）不单独占行，计数并入同组；摘要行视觉上紧挨该组正文上方。
 
 ```
-  Thinking × 3 · Read × 2 · Bash × 2
+  Thinking × 6 · Read × 7 · Bash × 6
   已修复登录页样式问题，测试通过。
+```
+
+```
+  Thinking × 2 · Read × 3
+  第一段文字
+  Thinking × 1 · Bash × 1
+  第二段文字
 ```
 
 ## 目标
 
-- 每条 assistant 消息的 thinking 与工具调用累计为一行：`Thinking × 2 · Read × 5 · Bash × 3 · Edit × 2 · Write × 1 · Tool × 1`
+- 每组 assistant 消息的 thinking 与工具调用累计为一行：`Thinking × 2 · Read × 5 · Bash × 3 · Edit × 2 · Write × 1 · Tool × 1`
 - 固定顺序：Thinking、Read、Bash、Edit、Write、Tool；`Tool` 表示其余所有工具；计数为 0 的类别不显示；全部为 0 不产生该行。
 - 摘要行在会话中持久化；恢复会话、切换分支后按分支中 entry 之后的 assistant 消息重新汇总渲染（兼容旧版 `data` 计数兜底）。
-- 计数来源：每条 assistant 消息流式首次出现 thinking/toolCall 时立即追加一条带版本标记的自定义 entry（流式期间 pi 会插到当前 assistant 组件之前，持久化顺序也在该消息之前；同一条消息最多一条）；渲染时汇总分支中该 entry 之后到下一边界之前的 assistant 消息计数（下一边界为下一条 `tool-collapse` entry、用户消息、`custom_message`/`compaction`/`branch_summary`），即该 entry 所属的那条 assistant 消息。无折叠内容的消息不追加 entry。
+- 计数来源：每条 assistant 消息流式首次出现 thinking/toolCall 时立即追加一条带版本标记的自定义 entry（流式期间 pi 会插到当前 assistant 组件之前，持久化顺序也在该消息之前；同一条消息最多一条）。渲染时以「可见 text」划分组：assistant 消息存在 trim 后非空的 `text` 块即为组尾；组从上一个组尾 assistant 消息（或用户消息等边界）之后开始，到下一个组尾 assistant 消息（含该消息）或边界为止；同组仅最后一个 entry 渲染该组全部 assistant 消息的计数，更早的 entry 渲染为空；组内没有可见 text 时（如被中止），最后一个 entry 仍渲染累计行；整组无折叠内容则不产生行。无折叠内容的消息不追加 entry。
 - 不提供展开态；`ctrl+o`、`ctrl+t` 失效；不显示失败标记（失败的调用照常计数）。
 
 ## 非目标
@@ -39,7 +46,7 @@
 
 ## 设计细节
 
-- 计数来源：分支中 entry 之后到边界（下一条 `tool-collapse` entry、用户消息、`custom_message`/`compaction`/`branch_summary`）之前的 assistant `message.content` 累加。由于每条含折叠内容的 assistant 消息开头都有各自的 entry，单个 entry 的统计范围即其所属的那条 assistant 消息。
+- 计数来源：按分支顺序把 assistant 消息分组。边界为含非空 `text` 块的 assistant 消息（作为当前组的组尾，同时结束该组）以及用户消息、`custom_message`/`compaction`/`branch_summary`；`toolResult`、`tool-collapse` entry 与无 `text` 的 assistant 消息在组内透明。组内最后一个 `tool-collapse` entry 负责渲染该组从组首到组尾的全部 assistant `message.content` 计数，同组更早的 entry 渲染为空。
   - `thinking`：连续非空 thinking 块构成的分组数，与原生 `AssistantMessageComponent` 折叠后的隐藏标签数量一致。
   - `read` / `bash` / `edit` / `write`：按 `toolCall.name` 小写精确匹配；其他工具全部计入 `tool`。
   - 只统计 assistant 消息里的顶层 `toolCall`（嵌套调用原生也不单独显示）。
@@ -52,10 +59,10 @@
 ## 测试
 
 - 纯函数（不依赖 pi 包，`node --test` 运行）：计数计算（thinking 分组、零值、大小写、未知工具归 `Tool`）、行文本生成（固定顺序、隐藏 0、全 0 返回空）。
-- 扩展接线（解析钩子 + 假 pi，`node --test` 运行）：工具行隐藏、entry 按分支计数渲染（含边界截止、缓存失效、旧版数据兜底）、每条 assistant 消息流式首现折叠内容单次追加、`agent_settled`/用户消息重置、`turn_end`/`agent_settled` 重绘、非 TUI 不调 UI、快捷键吞键与 `embedWorkingStatus`。
-- 集成验证（手动，`/reload` 后在 pi 里跑一轮）：每条含折叠内容的 assistant 消息各出现一行、位于该消息开头（折叠内容位置）、工具行消失、`ctrl+o`/`ctrl+t` 无效、Working 指示器仍在编辑器边框内、会话恢复后行仍在。
+- 扩展接线（解析钩子 + 假 pi，`node --test` 运行）：工具行隐藏、entry 按组计数渲染（含组内仅最后一个 entry 渲染、可见 text 结束组、纯空白 text 不结束组、无可见 text 的组仍渲染、边界截止、缓存失效、旧版数据兜底）、每条 assistant 消息流式首现折叠内容单次追加、`agent_settled`/用户消息重置、`turn_end`/`agent_settled` 重绘、非 TUI 不调 UI、快捷键吞键与 `embedWorkingStatus`。
+- 集成验证（手动，`/reload` 后在 pi 里跑一轮）：每组可见正文上方出现一行累计摘要、无正文的中间消息不单独占行、工具行消失、`ctrl+o`/`ctrl+t` 无效、Working 指示器仍在编辑器边框内、会话恢复后行仍在。
 
 ## 我做的取舍
 
-- 计数按每条 assistant 消息独立累计，摘要行锚定在该消息开头的 entry 上，计数随该消息完成刷新。
+- 计数按可见 text 划分的组累计，摘要行锚定在该组最后一个 entry 上，计数随该组消息完成刷新。
 - 源码放在 `ai_workspace` 独立 Git 仓库，通过 `settings.json` 的 `extensions` 路径启用，不直接写入 `~/.pi/agent/extensions/`。
