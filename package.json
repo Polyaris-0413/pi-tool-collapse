@@ -1,0 +1,15 @@
+{
+  "name": "pi-tool-collapse",
+  "version": "1.0.0",
+  "description": "Pi extension that folds each assistant turn's thinking and tool calls into one summary line",
+  "type": "module",
+  "license": "MIT",
+  "pi": { "extensions": ["./tool-collapse.ts"] },
+  "scripts": {
+    "test": "node --import ./test/pi-hooks.mjs --test test/summary.test.ts test/tool-collapse.test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}
