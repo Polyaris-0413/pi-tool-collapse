@@ -4,6 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension from "../tool-collapse.ts";
 
 type Handler = (...args: any[]) => any;
+type BranchEntry = Record<string, any>;
 
 function createHarness(settings: Record<string, unknown> = {}) {
 	const handlers = new Map<string, Handler>();
@@ -11,6 +12,8 @@ function createHarness(settings: Record<string, unknown> = {}) {
 	const toolRenderers: Function[] = [];
 	const appendedEntries: Array<{ customType: string; data: unknown }> = [];
 	const effectiveSettings = { hideThinkingBlock: true, outputPad: 1, ...settings };
+	let branch: BranchEntry[] = [];
+	let nextId = 1;
 	const pi = {
 		on(event: string, handler: Handler) {
 			handlers.set(event, handler);
@@ -23,46 +26,96 @@ function createHarness(settings: Record<string, unknown> = {}) {
 		},
 		appendEntry(customType: string, data?: unknown) {
 			appendedEntries.push({ customType, data });
+			branch.push({ type: "custom", id: `c${nextId++}`, customType, data });
 		},
 		getSettings: () => effectiveSettings,
 	};
 	extension(pi as unknown as ExtensionAPI);
-	return { handlers, entryRenderers, toolRenderers, appendedEntries, settings: effectiveSettings };
+	const makeCtx = (mode: string, initialBranch?: BranchEntry[]) => {
+		if (initialBranch) branch = initialBranch;
+		const calls = {
+			labels: [] as (string | undefined)[],
+			editorFactories: [] as unknown[],
+			notifications: [] as [string, string | undefined][],
+			renders: 0,
+		};
+		const ui = {
+			setHiddenThinkingLabel: (label?: string) => {
+				calls.labels.push(label);
+			},
+			setEditorComponent: (factory: unknown) => {
+				calls.editorFactories.push(factory);
+			},
+			notify: (message: string, type?: string) => {
+				calls.notifications.push([message, type]);
+			},
+		};
+		const ctx = {
+			mode,
+			ui,
+			sessionManager: {
+				getBranch: () => branch,
+				getLeafId: () => branch.at(-1)?.id ?? null,
+			},
+		};
+		return {
+			ctx,
+			calls,
+			tui: {
+				requestRender: () => {
+					calls.renders++;
+				},
+			},
+		};
+	};
+	return {
+		handlers,
+		entryRenderers,
+		toolRenderers,
+		appendedEntries,
+		settings: effectiveSettings,
+		makeCtx,
+		setBranch: (entries: BranchEntry[]) => {
+			branch = entries;
+		},
+		getBranch: () => branch,
+	};
 }
 
 const theme = { fg: (token: string, text: string) => `<${token}>${text}</${token}>` };
 
 function renderEntry(
 	entryRenderers: Map<string, Function>,
-	data: unknown,
+	entry: { id?: string; data?: unknown },
 	expanded = false,
 ): string[] | undefined {
 	const component = entryRenderers.get("tool-collapse")!(
-		{ type: "custom", customType: "tool-collapse", data },
+		{ type: "custom", customType: "tool-collapse", id: entry.id ?? "c0", data: entry.data },
 		{ expanded },
 		theme,
 	);
 	return component?.render(1000);
 }
 
-function createCtx(mode: string) {
-	const calls = {
-		labels: [] as (string | undefined)[],
-		editorFactories: [] as unknown[],
-		notifications: [] as [string, string | undefined][],
-	};
-	const ui = {
-		setHiddenThinkingLabel: (label?: string) => {
-			calls.labels.push(label);
-		},
-		setEditorComponent: (factory: unknown) => {
-			calls.editorFactories.push(factory);
-		},
-		notify: (message: string, type?: string) => {
-			calls.notifications.push([message, type]);
-		},
-	};
-	return { ctx: { mode, ui }, calls };
+function assistant(id: string, content: unknown[]) {
+	return { type: "message", id, message: { role: "assistant", content } };
+}
+
+function user(id: string) {
+	return { type: "message", id, message: { role: "user", content: [{ type: "text", text: "hi" }] } };
+}
+
+function toolResult(id: string) {
+	return { type: "message", id, message: { role: "toolResult", content: [] } };
+}
+
+function mountTuiEditor(harness: ReturnType<typeof createHarness>) {
+	const tui = harness.makeCtx("tui");
+	harness.handlers.get("session_start")!({}, tui.ctx);
+	const factory = tui.calls.editorFactories[0] as Function;
+	const fakeTui = tui.tui;
+	const editor = factory(fakeTui, { borderColor: (s: string) => s }, { matches: () => false });
+	return { ...tui, fakeTui, editor };
 }
 
 test("工具渲染器隐藏任意工具行（零高度 self shell）", () => {
@@ -75,89 +128,164 @@ test("工具渲染器隐藏任意工具行（零高度 self shell）", () => {
 	}
 });
 
-test("entry 渲染器输出带主题配色的一行摘要并遵循 outputPad", () => {
-	const { entryRenderers } = createHarness();
+test("entry 渲染器汇总其后直到下一条用户消息的 assistant 计数，并遵循 outputPad", () => {
+	const harness = createHarness();
+	const branch = [
+		{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a1", [
+			{ type: "thinking", thinking: "a" },
+			{ type: "toolCall", name: "read" },
+			{ type: "toolCall", name: "read" },
+		]),
+		toolResult("t1"),
+		assistant("a2", [
+			{ type: "thinking", thinking: "b" },
+			{ type: "toolCall", name: "bash" },
+			{ type: "toolCall", name: "grep" },
+		]),
+		user("u2"),
+		assistant("a3", [{ type: "thinking", thinking: "c" }, { type: "toolCall", name: "bash" }]),
+	];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
 	const expected =
 		" <toolTitle>Thinking</toolTitle><dim> × 2</dim><dim> · </dim>" +
-		"<toolTitle>Read</toolTitle><dim> × 5</dim><dim> · </dim>" +
-		"<toolTitle>Bash</toolTitle><dim> × 3</dim><dim> · </dim>" +
-		"<toolTitle>Edit</toolTitle><dim> × 2</dim><dim> · </dim>" +
-		"<toolTitle>Write</toolTitle><dim> × 1</dim><dim> · </dim>" +
+		"<toolTitle>Read</toolTitle><dim> × 2</dim><dim> · </dim>" +
+		"<toolTitle>Bash</toolTitle><dim> × 1</dim><dim> · </dim>" +
 		"<toolTitle>Tool</toolTitle><dim> × 1</dim>";
-	const data = { thinking: 2, read: 5, bash: 3, edit: 2, write: 1, tool: 1 };
-	const lines = renderEntry(entryRenderers, data)!;
+	const lines = renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })!;
 	assert.equal(lines[0]!.trimEnd(), expected);
+	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1" }, true), lines);
 
-	const padded = renderEntry(createHarness({ outputPad: 3 }).entryRenderers, data)!;
-	assert.equal(padded[0]!.trimEnd(), `   ${expected.slice(1)}`);
-
-	assert.deepEqual(renderEntry(entryRenderers, data, true), lines);
+	const padded = createHarness({ outputPad: 3 });
+	padded.handlers.get("session_start")!({}, padded.makeCtx("tui", branch).ctx);
+	assert.equal(renderEntry(padded.entryRenderers, { id: "c1" })![0]!.trimEnd(), `   ${expected.slice(1)}`);
 });
 
-test("entry 渲染器兜底损坏数据与全 0", () => {
-	const { entryRenderers } = createHarness();
-	assert.equal(renderEntry(entryRenderers, undefined), undefined);
-	assert.equal(renderEntry(entryRenderers, { thinking: 0, read: 0, bash: 0, edit: 0, write: 0, tool: 0 }), undefined);
-	const partial = renderEntry(entryRenderers, { read: 2 })!;
-	assert.equal(partial[0]!.trimEnd(), " <toolTitle>Read</toolTitle><dim> × 2</dim>");
+test("entry 计数随其后追加的 assistant 消息增长（缓存按 leaf 失效）", () => {
+	const harness = createHarness();
+	const branch = [{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } }];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	branch.push(assistant("a1", [{ type: "thinking", thinking: "a" }, { type: "toolCall", name: "read" }]));
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <toolTitle>Thinking</toolTitle><dim> × 1</dim><dim> · </dim><toolTitle>Read</toolTitle><dim> × 1</dim>");
+	branch.push(toolResult("t1"));
+	branch.push(assistant("a2", [{ type: "toolCall", name: "read" }]));
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <toolTitle>Thinking</toolTitle><dim> × 1</dim><dim> · </dim><toolTitle>Read</toolTitle><dim> × 2</dim>");
 });
 
-test("turn_end 只累计计数，agent_settled 每次回复只追加一条汇总 entry", () => {
-	const { handlers, appendedEntries } = createHarness();
-	const turnEnd = handlers.get("turn_end")!;
-	const settled = handlers.get("agent_settled")!;
+test("entry 计数在遇到下一条 tool-collapse entry 时截止", () => {
+	const harness = createHarness();
+	const branch = [
+		{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a1", [{ type: "toolCall", name: "read" }]),
+		{ type: "custom", id: "c2", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a2", [{ type: "toolCall", name: "bash" }]),
+	];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <toolTitle>Read</toolTitle><dim> × 1</dim>");
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(), " <toolTitle>Bash</toolTitle><dim> × 1</dim>");
+});
+
+test("旧版 entry 用 data 兜底渲染，全 0 旧版 entry 不渲染", () => {
+	const harness = createHarness();
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", []).ctx);
+	const legacy = { id: "old", data: { thinking: 2, read: 5, bash: 3, edit: 2, write: 1, tool: 1 } };
 	assert.equal(
-		turnEnd({
-			message: {
-				role: "assistant",
-				content: [
-					{ type: "thinking", thinking: "a" },
-					{ type: "toolCall", name: "read" },
-				],
-			},
-		}),
+		renderEntry(harness.entryRenderers, legacy)![0]!.trimEnd(),
+		" <toolTitle>Thinking</toolTitle><dim> × 2</dim><dim> · </dim>" +
+			"<toolTitle>Read</toolTitle><dim> × 5</dim><dim> · </dim>" +
+			"<toolTitle>Bash</toolTitle><dim> × 3</dim><dim> · </dim>" +
+			"<toolTitle>Edit</toolTitle><dim> × 2</dim><dim> · </dim>" +
+			"<toolTitle>Write</toolTitle><dim> × 1</dim><dim> · </dim>" +
+			"<toolTitle>Tool</toolTitle><dim> × 1</dim>",
+	);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "partial", data: { read: 2 } })![0]!.trimEnd(),
+		" <toolTitle>Read</toolTitle><dim> × 2</dim>",
+	);
+	assert.equal(renderEntry(harness.entryRenderers, { id: "zero", data: undefined }), undefined);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "zero", data: { thinking: 0, read: 0, bash: 0, edit: 0, write: 0, tool: 0 } }),
 		undefined,
 	);
-	turnEnd({
-		message: {
-			role: "assistant",
-			content: [
-				{ type: "thinking", thinking: "b" },
-				{ type: "toolCall", name: "read" },
-				{ type: "toolCall", name: "bash" },
-			],
-		},
-	});
-	turnEnd({ message: { role: "user", content: [] } });
-	assert.deepEqual(appendedEntries, []);
-	settled({ aborted: false });
-	assert.deepEqual(appendedEntries, [
-		{
-			customType: "tool-collapse",
-			data: { thinking: 2, read: 2, bash: 1, edit: 0, write: 0, tool: 0 },
-		},
-	]);
-	settled({ aborted: false });
-	assert.equal(appendedEntries.length, 1);
 });
 
-test("中止的回复仍追加已累计的汇总，空回复不追加", () => {
-	const { handlers, appendedEntries } = createHarness();
-	const turnEnd = handlers.get("turn_end")!;
-	const settled = handlers.get("agent_settled")!;
-	turnEnd({ message: { role: "assistant", content: [{ type: "thinking", thinking: "x" }] } });
-	settled({ aborted: true });
-	assert.deepEqual(appendedEntries, [
-		{ customType: "tool-collapse", data: { thinking: 1, read: 0, bash: 0, edit: 0, write: 0, tool: 0 } },
-	]);
-	turnEnd({ message: { role: "assistant", content: [{ type: "text", text: "hi" }] } });
-	settled({ aborted: false });
-	assert.equal(appendedEntries.length, 1);
+test("新版 entry 即使暂时无计数也保留组件，等待计数到达", () => {
+	const harness = createHarness();
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", []).ctx);
+	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "live", data: { v: 2 } }), []);
+});
+
+test("助手消息流式出现 thinking/toolCall 时立即追加一条 entry，先于 turn_end 与消息持久化", () => {
+	const harness = createHarness();
+	const branch: BranchEntry[] = [user("u1")];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	const messageStart = harness.handlers.get("message_start")!;
+	const messageUpdate = harness.handlers.get("message_update")!;
+	const ctx = harness.makeCtx("tui").ctx;
+
+	messageStart({ message: { role: "user", content: [] } }, ctx);
+	messageUpdate({ message: { role: "assistant", content: [{ type: "text", text: "hi" }] } }, ctx);
+	assert.deepEqual(harness.appendedEntries, []);
+
+	messageUpdate({ message: { role: "assistant", content: [{ type: "thinking", thinking: "   " }] } }, ctx);
+	assert.deepEqual(harness.appendedEntries, []);
+
+	messageUpdate({ message: { role: "assistant", content: [{ type: "thinking", thinking: "plan" }] } }, ctx);
+	assert.deepEqual(harness.appendedEntries, [{ customType: "tool-collapse", data: { v: 2 } }]);
+	assert.equal(harness.entryRenderers.has("tool-collapse"), true);
+	assert.equal(harness.getBranch().at(-1)!.type, "custom");
+
+	messageUpdate(
+		{ message: { role: "assistant", content: [{ type: "thinking", thinking: "plan" }, { type: "toolCall", name: "read" }] } },
+		ctx,
+	);
+	assert.equal(harness.appendedEntries.length, 1);
+});
+
+test("一次回复只追加一条 entry，agent_settled 后重置；用户消息也重置", () => {
+	const harness = createHarness();
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", []).ctx);
+	const messageStart = harness.handlers.get("message_start")!;
+	const messageUpdate = harness.handlers.get("message_update")!;
+	const settled = harness.handlers.get("agent_settled")!;
+	const ctx = harness.makeCtx("tui").ctx;
+	const thinking = { message: { role: "assistant", content: [{ type: "thinking", thinking: "x" }] } };
+
+	messageUpdate(thinking, ctx);
+	settled({ aborted: false }, ctx);
+	messageUpdate(thinking, ctx);
+	settled({ aborted: false }, ctx);
+	assert.equal(harness.appendedEntries.length, 2);
+
+	messageStart({ message: { role: "user", content: [] } }, ctx);
+	messageUpdate(thinking, ctx);
+	assert.equal(harness.appendedEntries.length, 3);
+
+	messageStart({ message: { role: "toolResult", content: [] } }, ctx);
+	messageUpdate({ message: { role: "assistant", content: [{ type: "toolCall", name: "bash" }] } }, ctx);
+	assert.equal(harness.appendedEntries.length, 3);
+});
+
+test("turn_end 与 agent_settled 触发重绘，使摘要行反映最新计数", () => {
+	const harness = createHarness();
+	const mounted = mountTuiEditor(harness);
+	const messageUpdate = harness.handlers.get("message_update")!;
+	const turnEnd = harness.handlers.get("turn_end")!;
+	const settled = harness.handlers.get("agent_settled")!;
+	messageUpdate({ message: { role: "assistant", content: [{ type: "toolCall", name: "read" }] } }, mounted.ctx);
+	const before = mounted.calls.renders;
+	turnEnd({}, mounted.ctx);
+	assert.equal(mounted.calls.renders, before + 1);
+	settled({ aborted: false }, mounted.ctx);
+	assert.equal(mounted.calls.renders, before + 2);
+	turnEnd({}, mounted.ctx);
+	assert.equal(mounted.calls.renders, before + 2);
 });
 
 test("session_start 在 TUI 隐藏 thinking 标签并安装编辑器，仅在设置关闭时警告", () => {
 	const tui = createHarness();
-	const tuiCalls = createCtx("tui");
+	const tuiCalls = tui.makeCtx("tui");
 	tui.handlers.get("session_start")!({}, tuiCalls.ctx);
 	assert.deepEqual(tuiCalls.calls.labels, [""]);
 	assert.equal(tuiCalls.calls.editorFactories.length, 1);
@@ -165,13 +293,13 @@ test("session_start 在 TUI 隐藏 thinking 标签并安装编辑器，仅在设
 	assert.deepEqual(tuiCalls.calls.notifications, []);
 
 	const visible = createHarness({ hideThinkingBlock: false });
-	const visibleCtx = createCtx("tui");
+	const visibleCtx = visible.makeCtx("tui");
 	visible.handlers.get("session_start")!({}, visibleCtx.ctx);
 	assert.equal(visibleCtx.calls.notifications.length, 1);
 	assert.equal(visibleCtx.calls.notifications[0]![1], "warning");
 
 	const rpc = createHarness({ hideThinkingBlock: false });
-	const rpcCtx = createCtx("rpc");
+	const rpcCtx = rpc.makeCtx("rpc");
 	rpc.handlers.get("session_start")!({}, rpcCtx.ctx);
 	assert.deepEqual(rpcCtx.calls.labels, []);
 	assert.deepEqual(rpcCtx.calls.editorFactories, []);
@@ -179,19 +307,16 @@ test("session_start 在 TUI 隐藏 thinking 标签并安装编辑器，仅在设
 });
 
 test("CollapseEditor 吞掉展开快捷键（含重绑后的键）且其它输入照常进入编辑器", () => {
-	const { handlers } = createHarness();
-	const ctx = createCtx("tui");
-	handlers.get("session_start")!({}, ctx.ctx);
-	const factory = ctx.calls.editorFactories[0] as Function;
+	const harness = createHarness();
+	const mounted = mountTuiEditor(harness);
+	const factory = mounted.calls.editorFactories[0] as Function;
 
 	const bindings: Record<string, string> = {
 		"app.tools.expand": "\x0f",
 		"app.thinking.toggle": "\x14",
 	};
 	const keybindings = { matches: (data: string, id: string) => bindings[id] === data };
-	const tui = { requestRender() {} };
-	const editorTheme = { borderColor: (s: string) => s };
-	const editor = factory(tui, editorTheme, keybindings);
+	const editor = factory(mounted.fakeTui, { borderColor: (s: string) => s }, keybindings);
 	assert.equal(editor.embedWorkingStatus, true);
 
 	let expandCalls = 0;
@@ -218,13 +343,14 @@ test("CollapseEditor 吞掉展开快捷键（含重绑后的键）且其它输�
 	assert.equal(editor.getText(), "a");
 });
 
-test("session_shutdown 仅在 TUI 恢复编辑器", () => {
+test("session_shutdown 仅在 TUI 恢复编辑器并清空状态", () => {
 	const { handlers } = createHarness();
-	const tuiCtx = createCtx("tui");
+	const tuiCtx = createHarness().makeCtx("tui");
 	handlers.get("session_shutdown")!({}, tuiCtx.ctx);
 	assert.deepEqual(tuiCtx.calls.editorFactories, [undefined]);
 
-	const rpcCtx = createCtx("rpc");
-	handlers.get("session_shutdown")!({}, rpcCtx.ctx);
+	const rpc = createHarness();
+	const rpcCtx = rpc.makeCtx("rpc");
+	rpc.handlers.get("session_shutdown")!({}, rpcCtx.ctx);
 	assert.deepEqual(rpcCtx.calls.editorFactories, []);
 });
