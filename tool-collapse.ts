@@ -1,4 +1,4 @@
-import { CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { AssistantMessageComponent, CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Container, Text, type Component } from "@earendil-works/pi-tui";
 import {
 	CATEGORY_LABELS,
@@ -11,6 +11,18 @@ import {
 
 const ENTRY_TYPE = "tool-collapse";
 const LIVE_REVISION = 2;
+
+// pi 在 /reload 的 resetExtensionUI 中先重置隐藏 thinking 标签并强制渲染一帧，早于扩展收到事件；
+// 补丁使 hideThinkingBlock 开启时原生标签始终不渲染。
+type NativeAssistantMessage = AssistantMessageComponent & { hideThinkingBlock: boolean; hiddenThinkingLabel: string };
+const nativeUpdateContent = AssistantMessageComponent.prototype.updateContent;
+AssistantMessageComponent.prototype.updateContent = function (
+	this: NativeAssistantMessage,
+	...args: Parameters<AssistantMessageComponent["updateContent"]>
+): void {
+	if (this.hideThinkingBlock) this.hiddenThinkingLabel = "";
+	nativeUpdateContent.apply(this, args);
+} as AssistantMessageComponent["updateContent"];
 
 type EditorArgs = ConstructorParameters<typeof CustomEditor>;
 type RenderTheme = { fg(token: string, text: string): string };

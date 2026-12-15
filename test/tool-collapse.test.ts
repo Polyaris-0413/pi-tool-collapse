@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { AssistantMessageComponent, initTheme, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension from "../tool-collapse.ts";
 
 type Handler = (...args: any[]) => any;
@@ -353,6 +353,15 @@ test("session_shutdown 不触碰编辑器（由 pi 重置扩展 UI），仅清�
 	const rpcCtx = rpc.makeCtx("rpc");
 	rpc.handlers.get("session_shutdown")!({ type: "session_shutdown", reason: "quit" }, rpcCtx.ctx);
 	assert.deepEqual(rpcCtx.calls.editorFactories, []);
+});
+
+test("hideThinkingBlock 为 true 时原生 thinking 标签不占行，标签被重置后也不闪行", () => {
+	initTheme();
+	const message = { role: "assistant", content: [{ type: "thinking", thinking: "plan" }] } as any;
+	const component = new AssistantMessageComponent(message, true, undefined, "Thinking...", 1);
+	assert.deepEqual(component.render(80), []);
+	component.setHiddenThinkingLabel("Thinking...");
+	assert.deepEqual(component.render(80), []);
 });
 
 test("reload 的 session_shutdown 重新隐藏 thinking 标签，避免重建会话时闪现标签", () => {
