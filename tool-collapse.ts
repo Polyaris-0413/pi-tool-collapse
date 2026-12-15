@@ -15,12 +15,11 @@ const ENTRY_TYPE = "tool-collapse";
 const LIVE_REVISION = 2;
 const RELOAD_SESSION = Symbol.for("pi-tool-collapse.reloadSession");
 
-// reload 时 pi 先用新扩展实例重建会话，再发 session_start；新实例在重建阶段只能从前一实例拿到 sessionManager。
+// /reload 重建会话时 ctx 尚未就绪，只能沿用旧实例的 sessionManager。
 type ReloadHolder = Record<symbol, ExtensionContext["sessionManager"] | undefined>;
 const reloadHolder = (): ReloadHolder => globalThis as unknown as ReloadHolder;
 
-// pi 在 /reload 的 resetExtensionUI 中先重置隐藏 thinking 标签并强制渲染一帧，早于扩展收到事件；
-// 补丁使 hideThinkingBlock 开启时原生标签始终不渲染。
+// /reload 时 pi 在扩展事件前重置隐藏 thinking 标签并强制渲染一帧，须在原生更新时拦截。
 type NativeAssistantMessage = AssistantMessageComponent & { hideThinkingBlock: boolean; hiddenThinkingLabel: string };
 const nativeUpdateContent = AssistantMessageComponent.prototype.updateContent;
 AssistantMessageComponent.prototype.updateContent = function (
@@ -94,12 +93,11 @@ export default function (pi: ExtensionAPI) {
 		return entry.type === "custom_message" || entry.type === "compaction" || entry.type === "branch_summary";
 	};
 
-	// 当前组已锚定过 entry 时，后续 assistant 消息复用该 entry；
-	// 组内若有多条 entry（旧会话），只有最后一条返回组件，其余返回 undefined，
-	// 否则 pi 会为每个返回组件的 entry 添加一个空行 Spacer。
+	const currentManager = (): ExtensionContext["sessionManager"] | undefined =>
+		ctxRef?.sessionManager ?? reloadHolder()[RELOAD_SESSION];
+
 	const hasOpenEntry = (): boolean => {
-		const manager = ctxRef?.sessionManager ?? reloadHolder()[RELOAD_SESSION];
-		const branch = manager?.getBranch() ?? [];
+		const branch = currentManager()?.getBranch() ?? [];
 		for (let i = branch.length - 1; i >= 0; i--) {
 			const entry = branch[i]!;
 			if (isCollapseEntry(entry)) return true;
@@ -109,7 +107,7 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	const branchCountsFor = (entryId: string): TurnCounts | null => {
-		const manager = ctxRef?.sessionManager ?? reloadHolder()[RELOAD_SESSION];
+		const manager = currentManager();
 		const leafId = manager?.getLeafId();
 		const cached = branchCache.get(entryId);
 		if (cached && cached.leafId === leafId) return cached.counts;
@@ -139,18 +137,11 @@ export default function (pi: ExtensionAPI) {
 				for (let i = start; i < branch.length; i++) {
 					const entry = branch[i]!;
 					if (isCollapseEntry(entry)) continue;
-					if (entry.type === "message") {
-						const message = entry.message;
-						if (message.role === "assistant") {
-							const turn = countTurn(message.content);
-							for (const [key] of CATEGORY_LABELS) counts[key] += turn[key];
-							if (hasVisibleText(message.content)) break;
-							continue;
-						}
-						if (message.role === "toolResult") continue;
-						break;
+					if (entry.type === "message" && entry.message.role === "assistant") {
+						const turn = countTurn(entry.message.content);
+						for (const [key] of CATEGORY_LABELS) counts[key] += turn[key];
 					}
-					if (entry.type === "custom_message" || entry.type === "compaction" || entry.type === "branch_summary") break;
+					if (isGroupEnd(entry)) break;
 				}
 			}
 		}
@@ -162,6 +153,7 @@ export default function (pi: ExtensionAPI) {
 		const legacy = normalizeCounts(entry.data);
 		const live = isLiveEntry(entry.data);
 		const initial = branchCountsFor(entry.id);
+		// 同组非最后一条 entry 不能返回空组件，否则 pi 会为其追加空行 Spacer。
 		if (initial === null) return undefined;
 		if (!live && summarySegments(initial).length === 0 && summarySegments(legacy).length === 0) return undefined;
 		return new SummaryLine(
@@ -234,7 +226,7 @@ export default function (pi: ExtensionAPI) {
 		branchCache.clear();
 		if (event.reason === "reload") {
 			reloadHolder()[RELOAD_SESSION] = ctx.sessionManager;
-			// reload 时 pi 已先 resetExtensionUI，再于重建会话前用该标签渲染；须在重建前恢复为空。
+			// resetExtensionUI 会重置标签，pi 在重建会话前即渲染，故此处需重新置空。
 			if (ctx.mode === "tui") ctx.ui.setHiddenThinkingLabel("");
 		}
 	});

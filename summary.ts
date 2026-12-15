@@ -40,10 +40,12 @@ export function zeroCounts(): TurnCounts {
 	return { thinking: 0, read: 0, bash: 0, edit: 0, write: 0, tool: 0 };
 }
 
+function isNonBlank(value: unknown): value is string {
+	return typeof value === "string" && value.trim().length > 0;
+}
+
 export function hasVisibleText(content: readonly ContentBlock[]): boolean {
-	return content.some(
-		(block) => block.type === "text" && typeof block.text === "string" && block.text.trim().length > 0,
-	);
+	return content.some((block) => block.type === "text" && isNonBlank(block.text));
 }
 
 export function countTurn(content: readonly ContentBlock[]): TurnCounts {
@@ -51,7 +53,7 @@ export function countTurn(content: readonly ContentBlock[]): TurnCounts {
 	let inThinkingRun = false;
 	for (const block of content) {
 		if (block.type === "thinking") {
-			if (typeof block.thinking === "string" && block.thinking.trim().length > 0 && !inThinkingRun) {
+			if (isNonBlank(block.thinking) && !inThinkingRun) {
 				counts.thinking++;
 				inThinkingRun = true;
 			}

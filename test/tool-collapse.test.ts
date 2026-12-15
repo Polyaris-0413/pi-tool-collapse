@@ -73,11 +73,7 @@ function createHarness(settings: Record<string, unknown> = {}) {
 		entryRenderers,
 		toolRenderers,
 		appendedEntries,
-		settings: effectiveSettings,
 		makeCtx,
-		setBranch: (entries: BranchEntry[]) => {
-			branch = entries;
-		},
 		getBranch: () => branch,
 	};
 }
@@ -113,9 +109,8 @@ function mountTuiEditor(harness: ReturnType<typeof createHarness>) {
 	const tui = harness.makeCtx("tui");
 	harness.handlers.get("session_start")!({}, tui.ctx);
 	const factory = tui.calls.editorFactories[0] as Function;
-	const fakeTui = tui.tui;
-	const editor = factory(fakeTui, { borderColor: (s: string) => s }, { matches: () => false });
-	return { ...tui, fakeTui, editor };
+	factory(tui.tui, { borderColor: (s: string) => s }, { matches: () => false });
+	return { ...tui, fakeTui: tui.tui };
 }
 
 test("工具渲染器隐藏任意工具行（零高度 self shell）", () => {
