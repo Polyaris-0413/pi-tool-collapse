@@ -11,6 +11,11 @@ import {
 
 const ENTRY_TYPE = "tool-collapse";
 const LIVE_REVISION = 2;
+const RELOAD_SESSION = Symbol.for("pi-tool-collapse.reloadSession");
+
+// reload 时 pi 先用新扩展实例重建会话，再发 session_start；新实例在重建阶段只能从前一实例拿到 sessionManager。
+type ReloadHolder = Record<symbol, ExtensionContext["sessionManager"] | undefined>;
+const reloadHolder = (): ReloadHolder => globalThis as unknown as ReloadHolder;
 
 // pi 在 /reload 的 resetExtensionUI 中先重置隐藏 thinking 标签并强制渲染一帧，早于扩展收到事件；
 // 补丁使 hideThinkingBlock 开启时原生标签始终不渲染。
@@ -81,7 +86,7 @@ export default function (pi: ExtensionAPI) {
 	// Counts live after the entry on the branch: the entry is appended while its reply's first assistant
 	// message is still streaming, so persistence puts it ahead of that message.
 	const branchCountsFor = (entryId: string): TurnCounts => {
-		const manager = ctxRef?.sessionManager;
+		const manager = ctxRef?.sessionManager ?? reloadHolder()[RELOAD_SESSION];
 		const leafId = manager?.getLeafId();
 		const cached = branchCache.get(entryId);
 		if (cached && cached.leafId === leafId) return cached.counts;
@@ -156,6 +161,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_start", (_event, ctx) => {
 		ctxRef = ctx;
+		reloadHolder()[RELOAD_SESSION] = undefined;
 		appendedForReply = false;
 		branchCache.clear();
 		if (ctx.mode !== "tui") return;
@@ -179,7 +185,10 @@ export default function (pi: ExtensionAPI) {
 		ctxRef = undefined;
 		appendedForReply = false;
 		branchCache.clear();
-		// reload 时 pi 已先 resetExtensionUI，再于重建会话前用该标签渲染；须在重建前恢复为空。
-		if (event.reason === "reload" && ctx.mode === "tui") ctx.ui.setHiddenThinkingLabel("");
+		if (event.reason === "reload") {
+			reloadHolder()[RELOAD_SESSION] = ctx.sessionManager;
+			// reload 时 pi 已先 resetExtensionUI，再于重建会话前用该标签渲染；须在重建前恢复为空。
+			if (ctx.mode === "tui") ctx.ui.setHiddenThinkingLabel("");
+		}
 	});
 }

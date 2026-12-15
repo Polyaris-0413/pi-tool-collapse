@@ -216,6 +216,27 @@ test("新版 entry 即使暂时无计数也保留组件，等待计数到达", (
 	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "live", data: { v: 2 } }), []);
 });
 
+test("reload 重建会话时，在 session_start 之前也能按旧会话计数渲染摘要行", () => {
+	const oldHarness = createHarness();
+	const branch = [
+		{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a1", [{ type: "thinking", thinking: "a" }, { type: "toolCall", name: "read" }]),
+	];
+	const oldCtx = oldHarness.makeCtx("tui", branch);
+	oldHarness.handlers.get("session_start")!({}, oldCtx.ctx);
+	oldHarness.handlers.get("session_shutdown")!({ type: "session_shutdown", reason: "reload" }, oldCtx.ctx);
+
+	const newHarness = createHarness();
+	const lines = renderEntry(newHarness.entryRenderers, { id: "c1", data: { v: 2 } })!;
+	assert.equal(
+		lines[0]!.trimEnd(),
+		" <muted>Thinking</muted><dim> × 1</dim><dim> · </dim><muted>Read</muted><dim> × 1</dim>",
+	);
+
+	const started = newHarness.makeCtx("tui", branch);
+	newHarness.handlers.get("session_start")!({}, started.ctx);
+});
+
 test("助手消息流式出现 thinking/toolCall 时立即追加一条 entry，先于 turn_end 与消息持久化", () => {
 	const harness = createHarness();
 	const branch: BranchEntry[] = [user("u1")];
