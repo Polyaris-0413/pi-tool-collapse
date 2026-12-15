@@ -11,10 +11,6 @@ A [Pi](https://pi.dev) extension that collapses all Thinking and tool calls into
 pi install git:github.com/Polyaris-0413/pi-tool-collapse
 ```
 
-## Usage
-
-Once installed, the extension automatically collapses each assistant message's Thinking blocks and tool calls into one summary line.
-
 ## Update
 
 ```bash
@@ -29,4 +25,4 @@ pi remove git:github.com/Polyaris-0413/pi-tool-collapse
 
 ## License
 
-[GPL-3.0](LICENSE)
+[MIT](LICENSE)

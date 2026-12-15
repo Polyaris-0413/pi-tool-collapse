@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Pi extension that folds each assistant message's thinking and tool calls into one summary line",
   "type": "module",
-  "license": "GPL-3.0",
+  "license": "MIT",
   "pi": { "extensions": ["./tool-collapse.ts"] },
   "scripts": {
     "test": "node --import ./test/pi-hooks.mjs --test \"test/*.test.ts\""
