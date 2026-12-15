@@ -264,7 +264,7 @@ test("助手消息流式出现 thinking/toolCall 时立即追加一条 entry，�
 	assert.equal(harness.appendedEntries.length, 1);
 });
 
-test("一次回复只追加一条 entry，agent_settled 后重置；用户消息也重置", () => {
+test("每条 assistant 消息各追加一条 entry，同一条消息内只追加一次；agent_settled 与用户消息也重置", () => {
 	const harness = createHarness();
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", []).ctx);
 	const messageStart = harness.handlers.get("message_start")!;
@@ -272,20 +272,28 @@ test("一次回复只追加一条 entry，agent_settled 后重置；用户消息
 	const settled = harness.handlers.get("agent_settled")!;
 	const ctx = harness.makeCtx("tui").ctx;
 	const thinking = { message: { role: "assistant", content: [{ type: "thinking", thinking: "x" }] } };
+	const assistantStart = () => messageStart({ message: { role: "assistant", content: [] } }, ctx);
 
+	assistantStart();
 	messageUpdate(thinking, ctx);
-	settled({ aborted: false }, ctx);
 	messageUpdate(thinking, ctx);
-	settled({ aborted: false }, ctx);
+	assert.equal(harness.appendedEntries.length, 1);
+
+	assistantStart();
+	messageUpdate({ message: { role: "assistant", content: [{ type: "toolCall", name: "bash" }] } }, ctx);
 	assert.equal(harness.appendedEntries.length, 2);
+
+	settled({ aborted: false }, ctx);
+	messageUpdate(thinking, ctx);
+	assert.equal(harness.appendedEntries.length, 3);
 
 	messageStart({ message: { role: "user", content: [] } }, ctx);
 	messageUpdate(thinking, ctx);
-	assert.equal(harness.appendedEntries.length, 3);
+	assert.equal(harness.appendedEntries.length, 4);
 
 	messageStart({ message: { role: "toolResult", content: [] } }, ctx);
-	messageUpdate({ message: { role: "assistant", content: [{ type: "toolCall", name: "bash" }] } }, ctx);
-	assert.equal(harness.appendedEntries.length, 3);
+	messageUpdate({ message: { role: "assistant", content: [{ type: "toolCall", name: "read" }] } }, ctx);
+	assert.equal(harness.appendedEntries.length, 4);
 });
 
 test("turn_end 与 agent_settled 触发重绘，使摘要行反映最新计数", () => {

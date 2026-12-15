@@ -77,11 +77,12 @@ function isLiveEntry(data: unknown): boolean {
 export default function (pi: ExtensionAPI) {
 	let ctxRef: ExtensionContext | undefined;
 	let tuiRef: { requestRender(): void } | undefined;
-	let appendedForReply = false;
+	let appendedForMessage = false;
 	const branchCache = new Map<string, { leafId: string | null | undefined; counts: TurnCounts }>();
 
-	// Counts live after the entry on the branch: the entry is appended while its reply's first assistant
-	// message is still streaming, so persistence puts it ahead of that message.
+	// Counts live after the entry on the branch: the entry is appended while its assistant message
+	// is still streaming, so persistence puts it ahead of that message. Counting ends at the next
+	// tool-collapse entry, so each entry covers exactly its own assistant message.
 	const branchCountsFor = (entryId: string): TurnCounts => {
 		const manager = ctxRef?.sessionManager ?? reloadHolder()[RELOAD_SESSION];
 		const leafId = manager?.getLeafId();
@@ -134,32 +135,32 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("message_start", (event, ctx) => {
 		ctxRef = ctx;
-		if (event.message.role !== "assistant" && event.message.role !== "toolResult") appendedForReply = false;
+		if (event.message.role !== "toolResult") appendedForMessage = false;
 	});
 
 	pi.on("message_update", (event, ctx) => {
 		ctxRef = ctx;
-		if (appendedForReply || event.message.role !== "assistant") return;
+		if (appendedForMessage || event.message.role !== "assistant") return;
 		if (summarySegments(countTurn(event.message.content)).length === 0) return;
-		appendedForReply = true;
+		appendedForMessage = true;
 		pi.appendEntry(ENTRY_TYPE, { v: LIVE_REVISION });
 	});
 
 	pi.on("turn_end", (_event, ctx) => {
 		ctxRef = ctx;
-		if (appendedForReply) tuiRef?.requestRender();
+		if (appendedForMessage) tuiRef?.requestRender();
 	});
 
 	pi.on("agent_settled", (_event, ctx) => {
 		ctxRef = ctx;
-		if (appendedForReply) tuiRef?.requestRender();
-		appendedForReply = false;
+		if (appendedForMessage) tuiRef?.requestRender();
+		appendedForMessage = false;
 	});
 
 	pi.on("session_start", (_event, ctx) => {
 		ctxRef = ctx;
 		reloadHolder()[RELOAD_SESSION] = undefined;
-		appendedForReply = false;
+		appendedForMessage = false;
 		branchCache.clear();
 		if (ctx.mode !== "tui") return;
 		ctx.ui.setHiddenThinkingLabel("");
@@ -180,7 +181,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_shutdown", (event, ctx) => {
 		tuiRef = undefined;
 		ctxRef = undefined;
-		appendedForReply = false;
+		appendedForMessage = false;
 		branchCache.clear();
 		if (event.reason === "reload") {
 			reloadHolder()[RELOAD_SESSION] = ctx.sessionManager;
