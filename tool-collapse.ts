@@ -4,6 +4,7 @@ import {
 	CATEGORY_LABELS,
 	countTurn,
 	formatSummary,
+	hasVisibleText,
 	normalizeCounts,
 	summarySegments,
 	zeroCounts,
@@ -80,9 +81,8 @@ export default function (pi: ExtensionAPI) {
 	let appendedForMessage = false;
 	const branchCache = new Map<string, { leafId: string | null | undefined; counts: TurnCounts }>();
 
-	// Counts live after the entry on the branch: the entry is appended while its assistant message
-	// is still streaming, so persistence puts it ahead of that message. Counting ends at the next
-	// tool-collapse entry, so each entry covers exactly its own assistant message.
+	// 组以内含可见 text 的 assistant 消息（含该消息）或用户消息等边界结束；
+	// 组内只有最后一个 entry 渲染整组计数，其余 entry 渲染为空。
 	const branchCountsFor = (entryId: string): TurnCounts => {
 		const manager = ctxRef?.sessionManager ?? reloadHolder()[RELOAD_SESSION];
 		const leafId = manager?.getLeafId();
@@ -92,20 +92,47 @@ export default function (pi: ExtensionAPI) {
 		const branch = manager?.getBranch() ?? [];
 		const index = branch.findIndex((entry) => entry.id === entryId);
 		if (index !== -1) {
-			for (let i = index + 1; i < branch.length; i++) {
-				const entry = branch[i]!;
-				if (entry.type === "custom" && entry.customType === ENTRY_TYPE) break;
+			const isGroupEnd = (entry: (typeof branch)[number]): boolean => {
 				if (entry.type === "message") {
 					const message = entry.message;
-					if (message.role === "assistant") {
-						const turn = countTurn(message.content);
-						for (const [key] of CATEGORY_LABELS) counts[key] += turn[key];
-						continue;
-					}
-					if (message.role === "toolResult") continue;
+					if (message.role === "assistant") return hasVisibleText(message.content);
+					return message.role !== "toolResult";
+				}
+				return entry.type === "custom_message" || entry.type === "compaction" || entry.type === "branch_summary";
+			};
+			let lastInGroup = true;
+			for (let i = index + 1; i < branch.length; i++) {
+				const entry = branch[i]!;
+				if (entry.type === "custom" && entry.customType === ENTRY_TYPE) {
+					lastInGroup = false;
 					break;
 				}
-				if (entry.type === "custom_message" || entry.type === "compaction" || entry.type === "branch_summary") break;
+				if (isGroupEnd(entry)) break;
+			}
+			if (lastInGroup) {
+				let start = 0;
+				for (let i = index - 1; i >= 0; i--) {
+					if (isGroupEnd(branch[i]!)) {
+						start = i + 1;
+						break;
+					}
+				}
+				for (let i = start; i < branch.length; i++) {
+					const entry = branch[i]!;
+					if (entry.type === "custom" && entry.customType === ENTRY_TYPE) continue;
+					if (entry.type === "message") {
+						const message = entry.message;
+						if (message.role === "assistant") {
+							const turn = countTurn(message.content);
+							for (const [key] of CATEGORY_LABELS) counts[key] += turn[key];
+							if (hasVisibleText(message.content)) break;
+							continue;
+						}
+						if (message.role === "toolResult") continue;
+						break;
+					}
+					if (entry.type === "custom_message" || entry.type === "compaction" || entry.type === "branch_summary") break;
+				}
 			}
 		}
 		branchCache.set(entryId, { leafId, counts });

@@ -173,7 +173,7 @@ test("entry 计数随其后追加的 assistant 消息增长（缓存按 leaf 失
 	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <muted>Thinking</muted><dim> × 1</dim><dim> · </dim><muted>Read</muted><dim> × 2</dim>");
 });
 
-test("entry 计数在遇到下一条 tool-collapse entry 时截止", () => {
+test("同组无可见 text 的 assistant 消息合并显示在最后一个 entry 上，较早 entry 渲染为空", () => {
 	const harness = createHarness();
 	const branch = [
 		{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } },
@@ -182,8 +182,116 @@ test("entry 计数在遇到下一条 tool-collapse entry 时截止", () => {
 		assistant("a2", [{ type: "toolCall", name: "bash" }]),
 	];
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
-	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <muted>Read</muted><dim> × 1</dim>");
-	assert.equal(renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(), " <muted>Bash</muted><dim> × 1</dim>");
+	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
+	);
+});
+
+test("含可见 text 的 assistant 消息结束当前组，后续消息另起一行", () => {
+	const harness = createHarness();
+	const branch = [
+		{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a1", [{ type: "thinking", thinking: "a" }, { type: "toolCall", name: "read" }]),
+		{ type: "custom", id: "c2", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a2", [
+			{ type: "thinking", thinking: "b" },
+			{ type: "text", text: "第一段" },
+			{ type: "toolCall", name: "bash" },
+		]),
+		{ type: "custom", id: "c3", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a3", [{ type: "toolCall", name: "read" }, { type: "text", text: "第二段" }]),
+	];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Thinking</muted><dim> × 2</dim><dim> · </dim><muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
+	);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c3", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Read</muted><dim> × 1</dim>",
+	);
+});
+
+test("仅空白 text 不结束组；组尾可以是无 entry 的纯 text 消息", () => {
+	const harness = createHarness();
+	const branch = [
+		{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a1", [{ type: "toolCall", name: "read" }]),
+		{ type: "custom", id: "c2", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a2", [{ type: "text", text: "   " }, { type: "toolCall", name: "bash" }]),
+		assistant("a3", [{ type: "text", text: "完成" }]),
+	];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
+	);
+});
+
+test("组内无可见 text 时最后 entry 仍渲染，并在用户消息处截止", () => {
+	const harness = createHarness();
+	const branch = [
+		{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a1", [{ type: "toolCall", name: "read" }]),
+		{ type: "custom", id: "c2", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a2", [{ type: "toolCall", name: "bash" }]),
+		user("u1"),
+		assistant("a3", [{ type: "toolCall", name: "edit" }]),
+	];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
+	);
+});
+
+test("custom_message 边界截止当前组", () => {
+	const harness = createHarness();
+	const branch = [
+		{ type: "custom", id: "c1", customType: "tool-collapse", data: { v: 2 } },
+		assistant("a1", [{ type: "toolCall", name: "read" }]),
+		{ type: "custom_message", id: "m1" },
+		assistant("a2", [{ type: "toolCall", name: "bash" }]),
+	];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Read</muted><dim> × 1</dim>",
+	);
+});
+
+test("同组追加新 entry 后，旧 entry 隐藏、新 entry 实时显示合并计数", () => {
+	const harness = createHarness();
+	const branch: BranchEntry[] = [];
+	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
+	const ctx = harness.makeCtx("tui").ctx;
+
+	harness.handlers.get("message_update")!(
+		{ message: { role: "assistant", content: [{ type: "toolCall", name: "read" }] } },
+		ctx,
+	);
+	branch.push(assistant("a1", [{ type: "toolCall", name: "read" }]));
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Read</muted><dim> × 1</dim>",
+	);
+
+	harness.handlers.get("message_start")!({ message: { role: "assistant", content: [] } }, ctx);
+	harness.handlers.get("message_update")!(
+		{ message: { role: "assistant", content: [{ type: "toolCall", name: "bash" }] } },
+		ctx,
+	);
+	branch.push(assistant("a2", [{ type: "toolCall", name: "bash" }]));
+	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
+	assert.equal(
+		renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(),
+		" <muted>Read</muted><dim> × 1</dim><dim> · </dim><muted>Bash</muted><dim> × 1</dim>",
+	);
 });
 
 test("旧版 entry 用 data 兜底渲染，全 0 旧版 entry 不渲染", () => {
