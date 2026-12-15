@@ -354,3 +354,20 @@ test("session_shutdown 不触碰编辑器（由 pi 重置扩展 UI），仅清�
 	rpc.handlers.get("session_shutdown")!({ type: "session_shutdown", reason: "quit" }, rpcCtx.ctx);
 	assert.deepEqual(rpcCtx.calls.editorFactories, []);
 });
+
+test("reload 的 session_shutdown 重新隐藏 thinking 标签，避免重建会话时闪现标签", () => {
+	const harness = createHarness();
+	const tuiCtx = harness.makeCtx("tui");
+	harness.handlers.get("session_shutdown")!({ type: "session_shutdown", reason: "reload" }, tuiCtx.ctx);
+	assert.deepEqual(tuiCtx.calls.labels, [""]);
+
+	const quit = createHarness();
+	const quitCtx = quit.makeCtx("tui");
+	quit.handlers.get("session_shutdown")!({ type: "session_shutdown", reason: "quit" }, quitCtx.ctx);
+	assert.deepEqual(quitCtx.calls.labels, []);
+
+	const rpc = createHarness();
+	const rpcCtx = rpc.makeCtx("rpc");
+	rpc.handlers.get("session_shutdown")!({ type: "session_shutdown", reason: "reload" }, rpcCtx.ctx);
+	assert.deepEqual(rpcCtx.calls.labels, []);
+});

@@ -162,10 +162,12 @@ export default function (pi: ExtensionAPI) {
 		branchCache.clear();
 	});
 
-	pi.on("session_shutdown", () => {
+	pi.on("session_shutdown", (event, ctx) => {
 		tuiRef = undefined;
 		ctxRef = undefined;
 		appendedForReply = false;
 		branchCache.clear();
+		// reload 时 pi 已先 resetExtensionUI，再于重建会话前用该标签渲染；须在重建前恢复为空。
+		if (event.reason === "reload" && ctx.mode === "tui") ctx.ui.setHiddenThinkingLabel("");
 	});
 }
