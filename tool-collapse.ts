@@ -1,7 +1,7 @@
 import { AssistantMessageComponent, CustomEditor, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Container, Text, type Component } from "@earendil-works/pi-tui";
 import {
-	CATEGORY_LABELS,
+	addCounts,
 	countTurn,
 	formatSummary,
 	hasVisibleText,
@@ -11,8 +11,8 @@ import {
 	type TurnCounts,
 } from "./summary.ts";
 
-const ENTRY_TYPE = "tool-collapse";
-const LIVE_REVISION = 2;
+export const ENTRY_TYPE = "tool-collapse";
+export const LIVE_REVISION = 2;
 const RELOAD_SESSION = Symbol.for("pi-tool-collapse.reloadSession");
 
 // /reload 重建会话时 ctx 尚未就绪，只能沿用旧实例的 sessionManager。
@@ -149,8 +149,7 @@ export default function (pi: ExtensionAPI) {
 						const entry = branch[i]!;
 						if (isCollapseEntry(entry)) continue;
 						if (entry.type === "message" && entry.message.role === "assistant") {
-							const turn = countTurn(entry.message.content);
-							for (const [key] of CATEGORY_LABELS) counts[key] += turn[key];
+							addCounts(counts, countTurn(entry.message.content));
 						}
 						if (isGroupEnd(entry)) break;
 					}
@@ -159,9 +158,7 @@ export default function (pi: ExtensionAPI) {
 			branchCache.set(entryId, { leafId, counts, openToTail });
 		}
 		if (counts === null || !openToTail || liveCounts === null) return counts;
-		const merged = { ...counts };
-		for (const [key] of CATEGORY_LABELS) merged[key] += liveCounts[key];
-		return merged;
+		return addCounts({ ...counts }, liveCounts);
 	};
 
 	pi.registerEntryRenderer(ENTRY_TYPE, (entry, _options, theme) => {

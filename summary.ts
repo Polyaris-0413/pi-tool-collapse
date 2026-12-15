@@ -34,7 +34,11 @@ export interface SummarySegment {
 	count: number;
 }
 
-const TOOL_CATEGORIES = new Set<string>(["read", "bash", "edit", "write"]);
+type ToolCategory = Exclude<keyof TurnCounts, "thinking" | "tool">;
+
+const TOOL_CATEGORIES = new Set<ToolCategory>(
+	CATEGORY_LABELS.map(([key]) => key).filter((key): key is ToolCategory => key !== "thinking" && key !== "tool"),
+);
 
 export function zeroCounts(): TurnCounts {
 	return { thinking: 0, read: 0, bash: 0, edit: 0, write: 0, tool: 0 };
@@ -61,8 +65,8 @@ export function countTurn(content: readonly ContentBlock[]): TurnCounts {
 		}
 		inThinkingRun = false;
 		if (block.type === "toolCall" && typeof block.name === "string") {
-			const name = block.name.toLowerCase();
-			if (TOOL_CATEGORIES.has(name)) counts[name as "read" | "bash" | "edit" | "write"]++;
+			const name = block.name.toLowerCase() as ToolCategory;
+			if (TOOL_CATEGORIES.has(name)) counts[name]++;
 			else counts.tool++;
 		}
 	}
@@ -84,6 +88,11 @@ export function formatSummary(counts: TurnCounts, colors: SummaryColors): string
 	return segments
 		.map((segment) => `${colors.title(segment.label)}${colors.dim(` × ${segment.count}`)}`)
 		.join(colors.dim(" · "));
+}
+
+export function addCounts(target: TurnCounts, source: TurnCounts): TurnCounts {
+	for (const [key] of CATEGORY_LABELS) target[key] += source[key];
+	return target;
 }
 
 export function normalizeCounts(data: unknown): TurnCounts {

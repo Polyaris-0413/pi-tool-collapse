@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { countTurn, formatSummary, hasVisibleText, normalizeCounts, summarySegments } from "../summary.ts";
+import { addCounts, countTurn, formatSummary, hasVisibleText, normalizeCounts, summarySegments } from "../summary.ts";
 
 const identity = { title: (t: string) => t, dim: (t: string) => t };
 
@@ -77,6 +77,13 @@ test("hasVisibleText 仅非空白 text 块视为可见正文", () => {
   assert.equal(hasVisibleText([{ type: "text", text: "" }]), false);
   assert.equal(hasVisibleText([{ type: "text" }]), false);
   assert.equal(hasVisibleText([{ type: "thinking", thinking: "x" }, { type: "toolCall", name: "read" }]), false);
+});
+
+test("addCounts 按所有类别累加并返回目标对象", () => {
+  const target = { thinking: 1, read: 2, bash: 0, edit: 0, write: 0, tool: 3 };
+  const result = addCounts(target, { thinking: 2, read: 0, bash: 1, edit: 0, write: 1, tool: 4 });
+  assert.equal(result, target);
+  assert.deepEqual(target, { thinking: 3, read: 2, bash: 1, edit: 0, write: 1, tool: 7 });
 });
 
 test("normalizeCounts 兜底损坏数据", () => {

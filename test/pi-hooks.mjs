@@ -35,18 +35,24 @@ function packageEntry(packageDir, specifier) {
 }
 
 function resolveEntry(specifier, packageDir) {
-	if (!packageDir) throw new Error(`pi-hooks: cannot locate ${specifier} in global npm roots`);
+	if (!packageDir) throw new Error(`pi-hooks: cannot locate ${specifier} in local or global npm roots`);
 	return packageEntry(packageDir, specifier);
 }
 
-const piDir = findGlobalPackage("@earendil-works/pi-coding-agent");
-const piEntry = resolveEntry("@earendil-works/pi-coding-agent", piDir);
-const tuiDir = findPackageDir("@earendil-works/pi-tui", piEntry);
-const tuiEntry = resolveEntry("@earendil-works/pi-tui", tuiDir);
+const PI_SPECIFIER = "@earendil-works/pi-coding-agent";
+const TUI_SPECIFIER = "@earendil-works/pi-tui";
+
+const piDir = findPackageDir(PI_SPECIFIER, import.meta.url) ?? findGlobalPackage(PI_SPECIFIER);
+const piEntry = resolveEntry(PI_SPECIFIER, piDir);
+const tuiDir =
+	findPackageDir(TUI_SPECIFIER, piEntry) ??
+	findPackageDir(TUI_SPECIFIER, import.meta.url) ??
+	findGlobalPackage(TUI_SPECIFIER);
+const tuiEntry = resolveEntry(TUI_SPECIFIER, tuiDir);
 
 const targets = new Map([
-	["@earendil-works/pi-coding-agent", piEntry],
-	["@earendil-works/pi-tui", tuiEntry],
+	[PI_SPECIFIER, piEntry],
+	[TUI_SPECIFIER, tuiEntry],
 ]);
 
 registerHooks({
