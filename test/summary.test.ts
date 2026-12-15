@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { countTurn, formatSummary, normalizeCounts, summarySegments } from "../summary.ts";
+import { countTurn, formatSummary, hasVisibleText, normalizeCounts, summarySegments } from "../summary.ts";
 
 const identity = { title: (t: string) => t, dim: (t: string) => t };
 
@@ -68,6 +68,15 @@ test("formatSummary 名称走 title，计数与分隔符走 dim", () => {
     formatSummary({ thinking: 0, read: 1, bash: 0, edit: 0, write: 0, tool: 1 }, colors),
     "[T:Read][D: × 1][D: · ][T:Tool][D: × 1]",
   );
+});
+
+test("hasVisibleText 仅非空白 text 块视为可见正文", () => {
+  assert.equal(hasVisibleText([{ type: "text", text: "hi" }]), true);
+  assert.equal(hasVisibleText([{ type: "thinking", thinking: "hi" }, { type: "text", text: "  x " }]), true);
+  assert.equal(hasVisibleText([{ type: "text", text: "   " }]), false);
+  assert.equal(hasVisibleText([{ type: "text", text: "" }]), false);
+  assert.equal(hasVisibleText([{ type: "text" }]), false);
+  assert.equal(hasVisibleText([{ type: "thinking", thinking: "x" }, { type: "toolCall", name: "read" }]), false);
 });
 
 test("normalizeCounts 兜底损坏数据", () => {

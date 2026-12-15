@@ -10,6 +10,7 @@ export interface TurnCounts {
 export interface ContentBlock {
 	type: string;
 	thinking?: string;
+	text?: string;
 	name?: string;
 }
 
@@ -37,6 +38,12 @@ const TOOL_CATEGORIES = new Set<string>(["read", "bash", "edit", "write"]);
 
 export function zeroCounts(): TurnCounts {
 	return { thinking: 0, read: 0, bash: 0, edit: 0, write: 0, tool: 0 };
+}
+
+export function hasVisibleText(content: readonly ContentBlock[]): boolean {
+	return content.some(
+		(block) => block.type === "text" && typeof block.text === "string" && block.text.trim().length > 0,
+	);
 }
 
 export function countTurn(content: readonly ContentBlock[]): TurnCounts {
