@@ -79,7 +79,11 @@ export default function (pi: ExtensionAPI) {
 	let ctxRef: ExtensionContext | undefined;
 	let tuiRef: { requestRender(): void } | undefined;
 	let appendedForMessage = false;
-	const branchCache = new Map<string, { leafId: string | null | undefined; counts: TurnCounts | null }>();
+	let liveCounts: TurnCounts | null = null;
+	const branchCache = new Map<
+		string,
+		{ leafId: string | null | undefined; counts: TurnCounts | null; openToTail: boolean }
+	>();
 
 	const isCollapseEntry = (entry: BranchEntry): boolean =>
 		entry.type === "custom" && entry.customType === ENTRY_TYPE;
@@ -110,43 +114,54 @@ export default function (pi: ExtensionAPI) {
 		const manager = currentManager();
 		const leafId = manager?.getLeafId();
 		const cached = branchCache.get(entryId);
-		if (cached && cached.leafId === leafId) return cached.counts;
-		const branch = manager?.getBranch() ?? [];
-		const index = branch.findIndex((entry) => entry.id === entryId);
-		let counts: TurnCounts | null = zeroCounts();
-		if (index !== -1) {
-			let lastInGroup = true;
-			for (let i = index + 1; i < branch.length; i++) {
-				const entry = branch[i]!;
-				if (isCollapseEntry(entry)) {
-					lastInGroup = false;
-					break;
-				}
-				if (isGroupEnd(entry)) break;
-			}
-			if (!lastInGroup) {
-				counts = null;
-			} else {
-				let start = 0;
-				for (let i = index - 1; i >= 0; i--) {
-					if (isGroupEnd(branch[i]!)) {
-						start = i + 1;
-						break;
-					}
-				}
-				for (let i = start; i < branch.length; i++) {
+		let counts: TurnCounts | null;
+		let openToTail = false;
+		if (cached && cached.leafId === leafId) {
+			counts = cached.counts;
+			openToTail = cached.openToTail;
+		} else {
+			const branch = manager?.getBranch() ?? [];
+			const index = branch.findIndex((entry) => entry.id === entryId);
+			counts = zeroCounts();
+			if (index !== -1) {
+				let lastInGroup = true;
+				let i = index + 1;
+				for (; i < branch.length; i++) {
 					const entry = branch[i]!;
-					if (isCollapseEntry(entry)) continue;
-					if (entry.type === "message" && entry.message.role === "assistant") {
-						const turn = countTurn(entry.message.content);
-						for (const [key] of CATEGORY_LABELS) counts[key] += turn[key];
+					if (isCollapseEntry(entry)) {
+						lastInGroup = false;
+						break;
 					}
 					if (isGroupEnd(entry)) break;
 				}
+				openToTail = lastInGroup && i === branch.length;
+				if (!lastInGroup) {
+					counts = null;
+				} else {
+					let start = 0;
+					for (let i = index - 1; i >= 0; i--) {
+						if (isGroupEnd(branch[i]!)) {
+							start = i + 1;
+							break;
+						}
+					}
+					for (let i = start; i < branch.length; i++) {
+						const entry = branch[i]!;
+						if (isCollapseEntry(entry)) continue;
+						if (entry.type === "message" && entry.message.role === "assistant") {
+							const turn = countTurn(entry.message.content);
+							for (const [key] of CATEGORY_LABELS) counts[key] += turn[key];
+						}
+						if (isGroupEnd(entry)) break;
+					}
+				}
 			}
+			branchCache.set(entryId, { leafId, counts, openToTail });
 		}
-		branchCache.set(entryId, { leafId, counts });
-		return counts;
+		if (counts === null || !openToTail || liveCounts === null) return counts;
+		const merged = { ...counts };
+		for (const [key] of CATEGORY_LABELS) merged[key] += liveCounts[key];
+		return merged;
 	};
 
 	pi.registerEntryRenderer(ENTRY_TYPE, (entry, _options, theme) => {
@@ -175,16 +190,28 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("message_start", (event, ctx) => {
 		ctxRef = ctx;
+		if (event.message.role === "assistant") liveCounts = null;
 		if (event.message.role !== "toolResult") appendedForMessage = false;
 	});
 
 	pi.on("message_update", (event, ctx) => {
 		ctxRef = ctx;
 		if (event.message.role !== "assistant") return;
-		if (summarySegments(countTurn(event.message.content)).length === 0) return;
+		const turn = countTurn(event.message.content);
+		if (summarySegments(turn).length === 0) {
+			liveCounts = null;
+			return;
+		}
+		liveCounts = turn;
 		appendedForMessage = true;
 		if (hasOpenEntry()) return;
 		pi.appendEntry(ENTRY_TYPE, { v: LIVE_REVISION });
+	});
+
+	pi.on("message_end", (event, ctx) => {
+		ctxRef = ctx;
+		// pi 先发 message_end 扩展事件再持久化消息，须在分支计入前清除实时计数。
+		if (event.message.role === "assistant") liveCounts = null;
 	});
 
 	pi.on("turn_end", (_event, ctx) => {
@@ -202,6 +229,7 @@ export default function (pi: ExtensionAPI) {
 		ctxRef = ctx;
 		reloadHolder()[RELOAD_SESSION] = undefined;
 		appendedForMessage = false;
+		liveCounts = null;
 		branchCache.clear();
 		if (ctx.mode !== "tui") return;
 		ctx.ui.setHiddenThinkingLabel("");
@@ -216,6 +244,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_tree", (_event, ctx) => {
 		ctxRef = ctx;
+		liveCounts = null;
 		branchCache.clear();
 	});
 
@@ -223,6 +252,7 @@ export default function (pi: ExtensionAPI) {
 		tuiRef = undefined;
 		ctxRef = undefined;
 		appendedForMessage = false;
+		liveCounts = null;
 		branchCache.clear();
 		if (event.reason === "reload") {
 			reloadHolder()[RELOAD_SESSION] = ctx.sessionManager;

@@ -50,6 +50,7 @@
   - `thinking`：连续非空 thinking 块构成的分组数，与原生 `AssistantMessageComponent` 折叠后的隐藏标签数量一致。
   - `read` / `bash` / `edit` / `write`：按 `toolCall.name` 小写精确匹配；其他工具全部计入 `tool`。
   - 只统计 assistant 消息里的顶层 `toolCall`（嵌套调用原生也不单独显示）。
+  - 流式中的 assistant 消息尚未持久化进分支，其计数由 `message_update` 实时计算并叠加到当前延伸至分支末尾的组摘要上，`message_end` 时清除，避免与持久化后的分支计数重复。
 - 行渲染：原生 `Text`（`@earendil-works/pi-tui`）+ `theme.fg`；名称用 `muted`，` × N` 与 ` · ` 用 `dim`；左内边距取 `pi.getSettings().outputPad ?? 1`；忽略 `expanded`。字符使用 `×`（U+00D7）与 `·`（U+00B7）。
 - 隐藏工具行：`registerToolRenderer` 返回 `renderShell: "self"`、空 `Container` 的 `renderCall` / `renderResult`（原生零行高隐藏路径）。
 - 隐藏 thinking：`session_start`（TUI）调用 `ctx.ui.setHiddenThinkingLabel("")`；若 `hideThinkingBlock` 为 false 则提示一次。另在模块加载时包装原生 `AssistantMessageComponent.prototype.updateContent`，当 `hideThinkingBlock` 为 true 时强制隐藏标签为空：pi 的 `/reload` 流程会先 `resetExtensionUI` 重置标签并强制渲染一帧，早于任何扩展事件，仅靠扩展回调无法拦住这一帧的原生 Thinking 标签行。
