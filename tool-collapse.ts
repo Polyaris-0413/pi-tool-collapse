@@ -162,12 +162,10 @@ export default function (pi: ExtensionAPI) {
 		branchCache.clear();
 	});
 
-	pi.on("session_shutdown", (_event, ctx) => {
+	pi.on("session_shutdown", () => {
 		tuiRef = undefined;
 		ctxRef = undefined;
 		appendedForReply = false;
 		branchCache.clear();
-		if (ctx.mode !== "tui") return;
-		ctx.ui.setEditorComponent(undefined);
 	});
 }

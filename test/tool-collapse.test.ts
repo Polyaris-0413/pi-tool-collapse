@@ -343,14 +343,14 @@ test("CollapseEditor 吞掉展开快捷键（含重绑后的键）且其它输�
 	assert.equal(editor.getText(), "a");
 });
 
-test("session_shutdown 仅在 TUI 恢复编辑器并清空状态", () => {
-	const { handlers } = createHarness();
-	const tuiCtx = createHarness().makeCtx("tui");
-	handlers.get("session_shutdown")!({}, tuiCtx.ctx);
-	assert.deepEqual(tuiCtx.calls.editorFactories, [undefined]);
+test("session_shutdown 不触碰编辑器（由 pi 重置扩展 UI），仅清空内部状态", () => {
+	const harness = createHarness();
+	const tuiCtx = harness.makeCtx("tui");
+	harness.handlers.get("session_shutdown")!({ type: "session_shutdown", reason: "reload" }, tuiCtx.ctx);
+	assert.deepEqual(tuiCtx.calls.editorFactories, []);
 
 	const rpc = createHarness();
 	const rpcCtx = rpc.makeCtx("rpc");
-	rpc.handlers.get("session_shutdown")!({}, rpcCtx.ctx);
+	rpc.handlers.get("session_shutdown")!({ type: "session_shutdown", reason: "quit" }, rpcCtx.ctx);
 	assert.deepEqual(rpcCtx.calls.editorFactories, []);
 });

@@ -46,7 +46,7 @@
 - 行渲染：原生 `Text`（`@earendil-works/pi-tui`）+ `theme.fg`；名称用 `muted`，` × N` 与 ` · ` 用 `dim`；左内边距取 `pi.getSettings().outputPad ?? 1`；忽略 `expanded`。字符使用 `×`（U+00D7）与 `·`（U+00B7）。
 - 隐藏工具行：`registerToolRenderer` 返回 `renderShell: "self"`、空 `Container` 的 `renderCall` / `renderResult`（原生零行高隐藏路径）。
 - 隐藏 thinking：`session_start`（TUI）调用 `ctx.ui.setHiddenThinkingLabel("")`；若 `hideThinkingBlock` 为 false 则提示一次。
-- 禁用快捷键：`session_start`（TUI）用 `ctx.ui.setEditorComponent` 安装继承原生 `CustomEditor` 的子类，保存注入的 `keybindings`，`handleInput` 中命中 `app.tools.expand` / `app.thinking.toggle` 时吞掉，其余交给 `super`；构造时传入 `{ embedWorkingStatus: true }` 保持原生把 Working 指示器嵌入编辑器边框；`session_shutdown` 用 `setEditorComponent(undefined)` 恢复。
+- 禁用快捷键：`session_start`（TUI）用 `ctx.ui.setEditorComponent` 安装继承原生 `CustomEditor` 的子类，保存注入的 `keybindings`，`handleInput` 中命中 `app.tools.expand` / `app.thinking.toggle` 时吞掉，其余交给 `super`；构造时传入 `{ embedWorkingStatus: true }` 保持原生把 Working 指示器嵌入编辑器边框；`session_shutdown` 只清空扩展内部状态，不调用 `setEditorComponent`（pi 在 reload / 退出 / 切换会话时会自行 resetExtensionUI；reload 期间还会在编辑器位置显示 reloadBox，扩展回调会误清该框造成画面跳动）。
 - 放置与启用：源码在 `C:\Users\Polyaris\ai_workspace\pi-tool-collapse\`（Git 仓库，含 `package.json` 的 `pi.extensions` 清单与测试）；在 `~/.pi/agent/settings.json` 的 `extensions` 数组加入 `tool-collapse.ts` 的绝对路径启用。
 
 ## 测试
