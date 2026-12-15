@@ -9,6 +9,7 @@ function createHarness(settings: Record<string, unknown> = {}) {
 	const handlers = new Map<string, Handler>();
 	const entryRenderers = new Map<string, Function>();
 	const toolRenderers: Function[] = [];
+	const appendedEntries: Array<{ customType: string; data: unknown }> = [];
 	const effectiveSettings = { hideThinkingBlock: true, outputPad: 1, ...settings };
 	const pi = {
 		on(event: string, handler: Handler) {
@@ -20,10 +21,13 @@ function createHarness(settings: Record<string, unknown> = {}) {
 		registerToolRenderer(resolver: Function) {
 			toolRenderers.push(resolver);
 		},
+		appendEntry(customType: string, data?: unknown) {
+			appendedEntries.push({ customType, data });
+		},
 		getSettings: () => effectiveSettings,
 	};
 	extension(pi as unknown as ExtensionAPI);
-	return { handlers, entryRenderers, toolRenderers, settings: effectiveSettings };
+	return { handlers, entryRenderers, toolRenderers, appendedEntries, settings: effectiveSettings };
 }
 
 const theme = { fg: (token: string, text: string) => `<${token}>${text}</${token}>` };
@@ -98,37 +102,57 @@ test("entry 渲染器兜底损坏数据与全 0", () => {
 	assert.equal(partial[0]!.trimEnd(), " <toolTitle>Read</toolTitle><dim> × 2</dim>");
 });
 
-test("turn_end 为 assistant 轮次追加摘要 entry，跳过其它消息与全 0 轮次", () => {
-	const { handlers } = createHarness();
+test("turn_end 只累计计数，agent_settled 每次回复只追加一条汇总 entry", () => {
+	const { handlers, appendedEntries } = createHarness();
 	const turnEnd = handlers.get("turn_end")!;
-	const existing = [{ type: "custom", customType: "other", data: 1 }];
-	const result = turnEnd({
-		type: "turn_end",
-		entries: existing,
+	const settled = handlers.get("agent_settled")!;
+	assert.equal(
+		turnEnd({
+			message: {
+				role: "assistant",
+				content: [
+					{ type: "thinking", thinking: "a" },
+					{ type: "toolCall", name: "read" },
+				],
+			},
+		}),
+		undefined,
+	);
+	turnEnd({
 		message: {
 			role: "assistant",
 			content: [
-				{ type: "thinking", thinking: "plan" },
+				{ type: "thinking", thinking: "b" },
 				{ type: "toolCall", name: "read" },
 				{ type: "toolCall", name: "bash" },
 			],
 		},
 	});
-	assert.deepEqual(result, {
-		entries: [
-			...existing,
-			{
-				type: "custom",
-				customType: "tool-collapse",
-				data: { thinking: 1, read: 1, bash: 1, edit: 0, write: 0, tool: 0 },
-			},
-		],
-	});
-	assert.equal(turnEnd({ entries: [], message: { role: "user", content: [] } }), undefined);
-	assert.equal(
-		turnEnd({ entries: [], message: { role: "assistant", content: [{ type: "text", text: "hi" }] } }),
-		undefined,
-	);
+	turnEnd({ message: { role: "user", content: [] } });
+	assert.deepEqual(appendedEntries, []);
+	settled({ aborted: false });
+	assert.deepEqual(appendedEntries, [
+		{
+			customType: "tool-collapse",
+			data: { thinking: 2, read: 2, bash: 1, edit: 0, write: 0, tool: 0 },
+		},
+	]);
+	settled({ aborted: false });
+	assert.equal(appendedEntries.length, 1);
+});
+
+test("中止的回复仍追加已累计的汇总，空回复不追加", () => {
+	const { handlers, appendedEntries } = createHarness();
+	const turnEnd = handlers.get("turn_end")!;
+	const settled = handlers.get("agent_settled")!;
+	turnEnd({ message: { role: "assistant", content: [{ type: "thinking", thinking: "x" }] } });
+	settled({ aborted: true });
+	assert.deepEqual(appendedEntries, [
+		{ customType: "tool-collapse", data: { thinking: 1, read: 0, bash: 0, edit: 0, write: 0, tool: 0 } },
+	]);
+	turnEnd({ message: { role: "assistant", content: [{ type: "text", text: "hi" }] } });
+	settled({ aborted: false });
+	assert.equal(appendedEntries.length, 1);
 });
 
 test("session_start 在 TUI 隐藏 thinking 标签并安装编辑器，仅在设置关闭时警告", () => {
@@ -168,6 +192,7 @@ test("CollapseEditor 吞掉展开快捷键（含重绑后的键）且其它输�
 	const tui = { requestRender() {} };
 	const editorTheme = { borderColor: (s: string) => s };
 	const editor = factory(tui, editorTheme, keybindings);
+	assert.equal(editor.embedWorkingStatus, true);
 
 	let expandCalls = 0;
 	let toggleCalls = 0;
