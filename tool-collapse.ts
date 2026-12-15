@@ -44,7 +44,7 @@ class SummaryLine implements Component {
 
 	render(width: number): readonly string[] {
 		const line = formatSummary(this.readCounts(), {
-			title: (text) => this.theme.fg("toolTitle", text),
+			title: (text) => this.theme.fg("muted", text),
 			dim: (text) => this.theme.fg("dim", text),
 		});
 		if (line === "") return [];

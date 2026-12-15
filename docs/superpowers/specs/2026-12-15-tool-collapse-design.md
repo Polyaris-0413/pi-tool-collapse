@@ -43,7 +43,7 @@
   - `thinking`：连续非空 thinking 块构成的分组数，与原生 `AssistantMessageComponent` 折叠后的隐藏标签数量一致。
   - `read` / `bash` / `edit` / `write`：按 `toolCall.name` 小写精确匹配；其他工具全部计入 `tool`。
   - 只统计 assistant 消息里的顶层 `toolCall`（嵌套调用原生也不单独显示）。
-- 行渲染：原生 `Text`（`@earendil-works/pi-tui`）+ `theme.fg`；名称用 `toolTitle`，` × N` 与 ` · ` 用 `dim`；左内边距取 `pi.getSettings().outputPad ?? 1`；忽略 `expanded`。字符使用 `×`（U+00D7）与 `·`（U+00B7）。
+- 行渲染：原生 `Text`（`@earendil-works/pi-tui`）+ `theme.fg`；名称用 `muted`，` × N` 与 ` · ` 用 `dim`；左内边距取 `pi.getSettings().outputPad ?? 1`；忽略 `expanded`。字符使用 `×`（U+00D7）与 `·`（U+00B7）。
 - 隐藏工具行：`registerToolRenderer` 返回 `renderShell: "self"`、空 `Container` 的 `renderCall` / `renderResult`（原生零行高隐藏路径）。
 - 隐藏 thinking：`session_start`（TUI）调用 `ctx.ui.setHiddenThinkingLabel("")`；若 `hideThinkingBlock` 为 false 则提示一次。
 - 禁用快捷键：`session_start`（TUI）用 `ctx.ui.setEditorComponent` 安装继承原生 `CustomEditor` 的子类，保存注入的 `keybindings`，`handleInput` 中命中 `app.tools.expand` / `app.thinking.toggle` 时吞掉，其余交给 `super`；构造时传入 `{ embedWorkingStatus: true }` 保持原生把 Working 指示器嵌入编辑器边框；`session_shutdown` 用 `setEditorComponent(undefined)` 恢复。

@@ -148,10 +148,10 @@ test("entry 渲染器汇总其后直到下一条用户消息的 assistant 计数
 	];
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
 	const expected =
-		" <toolTitle>Thinking</toolTitle><dim> × 2</dim><dim> · </dim>" +
-		"<toolTitle>Read</toolTitle><dim> × 2</dim><dim> · </dim>" +
-		"<toolTitle>Bash</toolTitle><dim> × 1</dim><dim> · </dim>" +
-		"<toolTitle>Tool</toolTitle><dim> × 1</dim>";
+		" <muted>Thinking</muted><dim> × 2</dim><dim> · </dim>" +
+		"<muted>Read</muted><dim> × 2</dim><dim> · </dim>" +
+		"<muted>Bash</muted><dim> × 1</dim><dim> · </dim>" +
+		"<muted>Tool</muted><dim> × 1</dim>";
 	const lines = renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })!;
 	assert.equal(lines[0]!.trimEnd(), expected);
 	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1" }, true), lines);
@@ -167,10 +167,10 @@ test("entry 计数随其后追加的 assistant 消息增长（缓存按 leaf 失
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
 	assert.deepEqual(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } }), []);
 	branch.push(assistant("a1", [{ type: "thinking", thinking: "a" }, { type: "toolCall", name: "read" }]));
-	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <toolTitle>Thinking</toolTitle><dim> × 1</dim><dim> · </dim><toolTitle>Read</toolTitle><dim> × 1</dim>");
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <muted>Thinking</muted><dim> × 1</dim><dim> · </dim><muted>Read</muted><dim> × 1</dim>");
 	branch.push(toolResult("t1"));
 	branch.push(assistant("a2", [{ type: "toolCall", name: "read" }]));
-	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <toolTitle>Thinking</toolTitle><dim> × 1</dim><dim> · </dim><toolTitle>Read</toolTitle><dim> × 2</dim>");
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <muted>Thinking</muted><dim> × 1</dim><dim> · </dim><muted>Read</muted><dim> × 2</dim>");
 });
 
 test("entry 计数在遇到下一条 tool-collapse entry 时截止", () => {
@@ -182,8 +182,8 @@ test("entry 计数在遇到下一条 tool-collapse entry 时截止", () => {
 		assistant("a2", [{ type: "toolCall", name: "bash" }]),
 	];
 	harness.handlers.get("session_start")!({}, harness.makeCtx("tui", branch).ctx);
-	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <toolTitle>Read</toolTitle><dim> × 1</dim>");
-	assert.equal(renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(), " <toolTitle>Bash</toolTitle><dim> × 1</dim>");
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c1", data: { v: 2 } })![0]!.trimEnd(), " <muted>Read</muted><dim> × 1</dim>");
+	assert.equal(renderEntry(harness.entryRenderers, { id: "c2", data: { v: 2 } })![0]!.trimEnd(), " <muted>Bash</muted><dim> × 1</dim>");
 });
 
 test("旧版 entry 用 data 兜底渲染，全 0 旧版 entry 不渲染", () => {
@@ -192,16 +192,16 @@ test("旧版 entry 用 data 兜底渲染，全 0 旧版 entry 不渲染", () => 
 	const legacy = { id: "old", data: { thinking: 2, read: 5, bash: 3, edit: 2, write: 1, tool: 1 } };
 	assert.equal(
 		renderEntry(harness.entryRenderers, legacy)![0]!.trimEnd(),
-		" <toolTitle>Thinking</toolTitle><dim> × 2</dim><dim> · </dim>" +
-			"<toolTitle>Read</toolTitle><dim> × 5</dim><dim> · </dim>" +
-			"<toolTitle>Bash</toolTitle><dim> × 3</dim><dim> · </dim>" +
-			"<toolTitle>Edit</toolTitle><dim> × 2</dim><dim> · </dim>" +
-			"<toolTitle>Write</toolTitle><dim> × 1</dim><dim> · </dim>" +
-			"<toolTitle>Tool</toolTitle><dim> × 1</dim>",
+		" <muted>Thinking</muted><dim> × 2</dim><dim> · </dim>" +
+			"<muted>Read</muted><dim> × 5</dim><dim> · </dim>" +
+			"<muted>Bash</muted><dim> × 3</dim><dim> · </dim>" +
+			"<muted>Edit</muted><dim> × 2</dim><dim> · </dim>" +
+			"<muted>Write</muted><dim> × 1</dim><dim> · </dim>" +
+			"<muted>Tool</muted><dim> × 1</dim>",
 	);
 	assert.equal(
 		renderEntry(harness.entryRenderers, { id: "partial", data: { read: 2 } })![0]!.trimEnd(),
-		" <toolTitle>Read</toolTitle><dim> × 2</dim>",
+		" <muted>Read</muted><dim> × 2</dim>",
 	);
 	assert.equal(renderEntry(harness.entryRenderers, { id: "zero", data: undefined }), undefined);
 	assert.equal(
