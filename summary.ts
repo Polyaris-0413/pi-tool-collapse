@@ -35,8 +35,12 @@ export interface SummarySegment {
 
 const TOOL_CATEGORIES = new Set<string>(["read", "bash", "edit", "write"]);
 
+export function zeroCounts(): TurnCounts {
+	return { thinking: 0, read: 0, bash: 0, edit: 0, write: 0, tool: 0 };
+}
+
 export function countTurn(content: readonly ContentBlock[]): TurnCounts {
-	const counts: TurnCounts = { thinking: 0, read: 0, bash: 0, edit: 0, write: 0, tool: 0 };
+	const counts = zeroCounts();
 	let inThinkingRun = false;
 	for (const block of content) {
 		if (block.type === "thinking") {
@@ -75,7 +79,7 @@ export function formatSummary(counts: TurnCounts, colors: SummaryColors): string
 
 export function normalizeCounts(data: unknown): TurnCounts {
 	const source = typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
-	const counts = {} as TurnCounts;
+	const counts = zeroCounts();
 	for (const [key] of CATEGORY_LABELS) {
 		const value = source[key];
 		counts[key] = typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;

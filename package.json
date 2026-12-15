@@ -6,7 +6,7 @@
   "license": "MIT",
   "pi": { "extensions": ["./tool-collapse.ts"] },
   "scripts": {
-    "test": "node --import ./test/pi-hooks.mjs --test test/summary.test.ts test/tool-collapse.test.ts"
+    "test": "node --import ./test/pi-hooks.mjs --test \"test/*.test.ts\""
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

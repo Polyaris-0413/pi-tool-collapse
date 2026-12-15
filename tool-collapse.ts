@@ -6,6 +6,7 @@ import {
 	formatSummary,
 	normalizeCounts,
 	summarySegments,
+	zeroCounts,
 	type TurnCounts,
 } from "./summary.ts";
 
@@ -69,10 +70,6 @@ class SummaryLine implements Component {
 	}
 }
 
-function zeroCounts(): TurnCounts {
-	return { thinking: 0, read: 0, bash: 0, edit: 0, write: 0, tool: 0 };
-}
-
 function isLiveEntry(data: unknown): boolean {
 	return typeof data === "object" && data !== null && (data as { v?: unknown }).v === LIVE_REVISION;
 }
@@ -117,8 +114,8 @@ export default function (pi: ExtensionAPI) {
 	pi.registerEntryRenderer(ENTRY_TYPE, (entry, _options, theme) => {
 		const legacy = normalizeCounts(entry.data);
 		const live = isLiveEntry(entry.data);
-		const initial = summarySegments(branchCountsFor(entry.id)).length > 0 ? branchCountsFor(entry.id) : legacy;
-		if (!live && summarySegments(initial).length === 0) return undefined;
+		const initial = branchCountsFor(entry.id);
+		if (!live && summarySegments(initial).length === 0 && summarySegments(legacy).length === 0) return undefined;
 		return new SummaryLine(
 			() => {
 				const counts = branchCountsFor(entry.id);
