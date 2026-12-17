@@ -37,6 +37,7 @@ function createHarness(settings: Record<string, unknown> = {}) {
 			labels: [] as (string | undefined)[],
 			editorFactories: [] as unknown[],
 			notifications: [] as [string, string | undefined][],
+			workingMessages: [] as (string | undefined)[],
 			renders: 0,
 		};
 		const ui = {
@@ -48,6 +49,9 @@ function createHarness(settings: Record<string, unknown> = {}) {
 			},
 			notify: (message: string, type?: string) => {
 				calls.notifications.push([message, type]);
+			},
+			setWorkingMessage: (message?: string) => {
+				calls.workingMessages.push(message);
 			},
 		};
 		const ctx = {
@@ -677,4 +681,46 @@ test("reload 的 session_shutdown 重新隐藏 thinking 标签，避免重建会
 	const rpcCtx = rpc.makeCtx("rpc");
 	rpc.handlers.get("session_shutdown")!({ type: "session_shutdown", reason: "reload" }, rpcCtx.ctx);
 	assert.deepEqual(rpcCtx.calls.labels, []);
+});
+
+test("working 行跟踪当前步骤与已过时间", (t) => {
+	t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+	const harness = createHarness();
+	const { ctx, calls } = mountTuiEditor(harness);
+	harness.handlers.get("message_start")!({ message: { role: "assistant", content: [] } }, ctx);
+	harness.handlers.get("message_update")!(
+		{
+			message: { role: "assistant", content: [] },
+			assistantMessageEvent: { type: "thinking_delta", delta: "x" },
+		},
+		ctx,
+	);
+	assert.equal(calls.workingMessages.at(-1), "Thinking · 0.0s");
+	t.mock.timers.tick(100);
+	assert.equal(calls.workingMessages.at(-1), "Thinking · 0.1s");
+	harness.handlers.get("tool_execution_start")!({ toolCallId: "t1", toolName: "Bash" }, ctx);
+	assert.equal(calls.workingMessages.at(-1), "Using Bash · 0.0s");
+	t.mock.timers.tick(1200);
+	assert.equal(calls.workingMessages.at(-1), "Using Bash · 1.2s");
+	harness.handlers.get("tool_execution_end")!({ toolCallId: "t1" }, ctx);
+	assert.equal(calls.workingMessages.at(-1), undefined);
+});
+
+test("agent_settled 与会话关闭后恢复默认 Working 并停止计时", (t) => {
+	t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+	const harness = createHarness();
+	const { ctx, calls } = mountTuiEditor(harness);
+	harness.handlers.get("tool_execution_start")!({ toolCallId: "t1", toolName: "Read" }, ctx);
+	assert.equal(calls.workingMessages.at(-1), "Using Read · 0.0s");
+	harness.handlers.get("agent_settled")!({}, ctx);
+	assert.equal(calls.workingMessages.at(-1), undefined);
+	const before = calls.workingMessages.length;
+	t.mock.timers.tick(500);
+	assert.equal(calls.workingMessages.length, before);
+	harness.handlers.get("tool_execution_start")!({ toolCallId: "t2", toolName: "Edit" }, ctx);
+	harness.handlers.get("session_shutdown")!({ reason: "exit" }, ctx);
+	assert.equal(calls.workingMessages.at(-1), undefined);
+	const afterClose = calls.workingMessages.length;
+	t.mock.timers.tick(500);
+	assert.equal(calls.workingMessages.length, afterClose);
 });

@@ -57,6 +57,7 @@ export class StepTracker {
 	}
 
 	toolStart(id: string, name?: string): void {
+		this.stream = null;
 		const existing = this.running.find((tool) => tool.id === id);
 		if (existing) {
 			if (name) existing.name = name;

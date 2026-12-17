@@ -10,6 +10,7 @@ import {
 	zeroCounts,
 	type TurnCounts,
 } from "./summary.ts";
+import { StepTracker, formatStepStatus } from "./step-status.ts";
 
 export const ENTRY_TYPE = "tool-collapse";
 export const LIVE_REVISION = 2;
@@ -80,6 +81,25 @@ export default function (pi: ExtensionAPI) {
 	let tuiRef: { requestRender(): void } | undefined;
 	let appendedForMessage = false;
 	let liveCounts: TurnCounts | null = null;
+	const stepTracker = new StepTracker();
+	let stepTicker: ReturnType<typeof setInterval> | undefined;
+
+	const stopStepTicker = (): void => {
+		if (stepTicker === undefined) return;
+		clearInterval(stepTicker);
+		stepTicker = undefined;
+	};
+
+	const renderStep = (): void => {
+		const snapshot = stepTracker.current();
+		if (snapshot === null) {
+			stopStepTicker();
+			if (ctxRef?.mode === "tui") ctxRef.ui.setWorkingMessage();
+			return;
+		}
+		if (ctxRef?.mode === "tui") ctxRef.ui.setWorkingMessage(formatStepStatus(snapshot.label, snapshot.elapsedMs));
+		if (stepTicker === undefined) stepTicker = setInterval(renderStep, 100);
+	};
 	const branchCache = new Map<
 		string,
 		{ leafId: string | null | undefined; counts: TurnCounts | null; openToTail: boolean }
@@ -187,13 +207,25 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("message_start", (event, ctx) => {
 		ctxRef = ctx;
-		if (event.message.role === "assistant") liveCounts = null;
+		if (event.message.role === "assistant") {
+			liveCounts = null;
+			stepTracker.endStream();
+			renderStep();
+		}
 		if (event.message.role !== "toolResult") appendedForMessage = false;
 	});
 
 	pi.on("message_update", (event, ctx) => {
 		ctxRef = ctx;
 		if (event.message.role !== "assistant") return;
+		const streamEvent = event.assistantMessageEvent;
+		if (streamEvent?.type === "thinking_delta") stepTracker.streamPhase("thinking");
+		else if (streamEvent?.type === "text_delta") stepTracker.streamPhase("text");
+		else if (streamEvent?.type === "toolcall_start" || streamEvent?.type === "toolcall_delta") {
+			const block = streamEvent.partial.content[streamEvent.contentIndex];
+			if (block?.type === "toolCall") stepTracker.streamPhase("toolcall", { id: block.id, name: block.name });
+		}
+		renderStep();
 		const turn = countTurn(event.message.content);
 		if (summarySegments(turn).length === 0) {
 			liveCounts = null;
@@ -208,7 +240,23 @@ export default function (pi: ExtensionAPI) {
 	pi.on("message_end", (event, ctx) => {
 		ctxRef = ctx;
 		// pi 先发 message_end 扩展事件再持久化消息，须在分支计入前清除实时计数。
-		if (event.message.role === "assistant") liveCounts = null;
+		if (event.message.role === "assistant") {
+			liveCounts = null;
+			stepTracker.endStream();
+			renderStep();
+		}
+	});
+
+	pi.on("tool_execution_start", (event, ctx) => {
+		ctxRef = ctx;
+		stepTracker.toolStart(event.toolCallId, event.toolName);
+		renderStep();
+	});
+
+	pi.on("tool_execution_end", (event, ctx) => {
+		ctxRef = ctx;
+		stepTracker.toolEnd(event.toolCallId);
+		renderStep();
 	});
 
 	pi.on("turn_end", (_event, ctx) => {
@@ -220,6 +268,8 @@ export default function (pi: ExtensionAPI) {
 		ctxRef = ctx;
 		if (appendedForMessage) tuiRef?.requestRender();
 		appendedForMessage = false;
+		stepTracker.reset();
+		renderStep();
 	});
 
 	pi.on("session_start", (_event, ctx) => {
@@ -228,6 +278,8 @@ export default function (pi: ExtensionAPI) {
 		appendedForMessage = false;
 		liveCounts = null;
 		branchCache.clear();
+		stepTracker.reset();
+		renderStep();
 		if (ctx.mode !== "tui") return;
 		ctx.ui.setHiddenThinkingLabel("");
 		if (!pi.getSettings().hideThinkingBlock) {
@@ -243,9 +295,14 @@ export default function (pi: ExtensionAPI) {
 		ctxRef = ctx;
 		liveCounts = null;
 		branchCache.clear();
+		stepTracker.reset();
+		renderStep();
 	});
 
 	pi.on("session_shutdown", (event, ctx) => {
+		stopStepTicker();
+		stepTracker.reset();
+		if (ctx.mode === "tui") ctx.ui.setWorkingMessage();
 		tuiRef = undefined;
 		ctxRef = undefined;
 		appendedForMessage = false;

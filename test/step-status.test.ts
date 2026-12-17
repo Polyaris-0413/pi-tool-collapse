@@ -75,3 +75,13 @@ test("时长格式：不足 60s 保留一位小数，满 60s 为分:秒", () => 
 	assert.equal(formatElapsed(75000), "1:15");
 	assert.equal(formatStepStatus("Replying", 15300), "Replying · 15.3s");
 });
+
+test("工具开始执行后流式步骤不再回显，最后一个工具结束回到无步骤", () => {
+	const now = { value: 0 };
+	const tracker = makeTracker(now);
+	tracker.streamPhase("thinking");
+	tracker.toolStart("a", "Bash");
+	now.value = 400;
+	tracker.toolEnd("a");
+	assert.equal(tracker.current(), null);
+});
