@@ -296,6 +296,7 @@ export default function (pi: ExtensionAPI) {
 		renderStep();
 		if (ctx.mode !== "tui") return;
 		ctx.ui.setHiddenThinkingLabel("");
+		ctx.ui.setWorkingIndicator({ frames: [] });
 		if (!pi.getSettings().hideThinkingBlock) {
 			ctx.ui.notify("tool-collapse: hideThinkingBlock is false, thinking blocks stay visible", "warning");
 		}

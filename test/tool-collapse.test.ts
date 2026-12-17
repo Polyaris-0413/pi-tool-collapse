@@ -38,6 +38,7 @@ function createHarness(settings: Record<string, unknown> = {}) {
 			editorFactories: [] as unknown[],
 			notifications: [] as [string, string | undefined][],
 			workingMessages: [] as (string | undefined)[],
+			workingIndicators: [] as unknown[],
 			renders: 0,
 		};
 		const ui = {
@@ -52,6 +53,9 @@ function createHarness(settings: Record<string, unknown> = {}) {
 			},
 			setWorkingMessage: (message?: string) => {
 				calls.workingMessages.push(message);
+			},
+			setWorkingIndicator: (options?: unknown) => {
+				calls.workingIndicators.push(options);
 			},
 		};
 		const ctx = {
@@ -593,6 +597,7 @@ test("session_start 在 TUI 隐藏 thinking 标签并安装编辑器，仅在设
 	assert.equal(tuiCalls.calls.editorFactories.length, 1);
 	assert.equal(typeof tuiCalls.calls.editorFactories[0], "function");
 	assert.deepEqual(tuiCalls.calls.notifications, []);
+	assert.deepEqual(tuiCalls.calls.workingIndicators, [{ frames: [] }]);
 
 	const visible = createHarness({ hideThinkingBlock: false });
 	const visibleCtx = visible.makeCtx("tui");
@@ -606,6 +611,7 @@ test("session_start 在 TUI 隐藏 thinking 标签并安装编辑器，仅在设
 	assert.deepEqual(rpcCtx.calls.labels, []);
 	assert.deepEqual(rpcCtx.calls.editorFactories, []);
 	assert.deepEqual(rpcCtx.calls.notifications, []);
+	assert.deepEqual(rpcCtx.calls.workingIndicators, []);
 });
 
 test("CollapseEditor 吞掉展开快捷键（含重绑后的键）且其它输入照常进入编辑器", () => {
