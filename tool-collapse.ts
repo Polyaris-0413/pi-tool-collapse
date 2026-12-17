@@ -14,7 +14,6 @@ import { StepTracker, formatStepStatus } from "./step-status.ts";
 
 export const ENTRY_TYPE = "tool-collapse";
 export const LIVE_REVISION = 2;
-const IDLE_WORKING_MESSAGE = "Waiting for response";
 const RELOAD_SESSION = Symbol.for("pi-tool-collapse.reloadSession");
 
 // /reload 重建会话时 ctx 尚未就绪，只能沿用旧实例的 sessionManager。
@@ -84,6 +83,7 @@ export default function (pi: ExtensionAPI) {
 	let liveCounts: TurnCounts | null = null;
 	const stepTracker = new StepTracker();
 	let stepTicker: ReturnType<typeof setInterval> | undefined;
+	let runActive = false;
 
 	const stopStepTicker = (): void => {
 		if (stepTicker === undefined) return;
@@ -95,11 +95,16 @@ export default function (pi: ExtensionAPI) {
 		const snapshot = stepTracker.current();
 		if (snapshot === null) {
 			stopStepTicker();
-			if (ctxRef?.mode === "tui") ctxRef.ui.setWorkingMessage(IDLE_WORKING_MESSAGE);
+			if (ctxRef?.mode === "tui") ctxRef.ui.setWorkingMessage();
 			return;
 		}
 		if (ctxRef?.mode === "tui") ctxRef.ui.setWorkingMessage(formatStepStatus(snapshot.label, snapshot.elapsedMs));
 		if (stepTicker === undefined) stepTicker = setInterval(renderStep, 100);
+	};
+
+	const syncStep = (): void => {
+		if (runActive && stepTracker.current() === null) stepTracker.enterWaiting();
+		renderStep();
 	};
 	const branchCache = new Map<
 		string,
@@ -208,7 +213,8 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("turn_start", (_event, ctx) => {
 		ctxRef = ctx;
-		renderStep();
+		runActive = true;
+		syncStep();
 	});
 
 	pi.on("message_start", (event, ctx) => {
@@ -216,7 +222,7 @@ export default function (pi: ExtensionAPI) {
 		if (event.message.role === "assistant") {
 			liveCounts = null;
 			stepTracker.endStream();
-			renderStep();
+			syncStep();
 		}
 		if (event.message.role !== "toolResult") appendedForMessage = false;
 	});
@@ -231,7 +237,7 @@ export default function (pi: ExtensionAPI) {
 			const block = streamEvent.partial.content[streamEvent.contentIndex];
 			if (block?.type === "toolCall") stepTracker.streamPhase("toolcall", { id: block.id, name: block.name });
 		}
-		renderStep();
+		syncStep();
 		const turn = countTurn(event.message.content);
 		if (summarySegments(turn).length === 0) {
 			liveCounts = null;
@@ -249,20 +255,20 @@ export default function (pi: ExtensionAPI) {
 		if (event.message.role === "assistant") {
 			liveCounts = null;
 			stepTracker.endStream();
-			renderStep();
+			syncStep();
 		}
 	});
 
 	pi.on("tool_execution_start", (event, ctx) => {
 		ctxRef = ctx;
 		stepTracker.toolStart(event.toolCallId, event.toolName);
-		renderStep();
+		syncStep();
 	});
 
 	pi.on("tool_execution_end", (event, ctx) => {
 		ctxRef = ctx;
 		stepTracker.toolEnd(event.toolCallId);
-		renderStep();
+		syncStep();
 	});
 
 	pi.on("turn_end", (_event, ctx) => {
@@ -274,6 +280,7 @@ export default function (pi: ExtensionAPI) {
 		ctxRef = ctx;
 		if (appendedForMessage) tuiRef?.requestRender();
 		appendedForMessage = false;
+		runActive = false;
 		stepTracker.reset();
 		renderStep();
 	});
@@ -284,6 +291,7 @@ export default function (pi: ExtensionAPI) {
 		appendedForMessage = false;
 		liveCounts = null;
 		branchCache.clear();
+		runActive = false;
 		stepTracker.reset();
 		renderStep();
 		if (ctx.mode !== "tui") return;
@@ -301,12 +309,14 @@ export default function (pi: ExtensionAPI) {
 		ctxRef = ctx;
 		liveCounts = null;
 		branchCache.clear();
+		runActive = false;
 		stepTracker.reset();
 		renderStep();
 	});
 
 	pi.on("session_shutdown", (event, ctx) => {
 		stopStepTicker();
+		runActive = false;
 		stepTracker.reset();
 		if (ctx.mode === "tui") ctx.ui.setWorkingMessage();
 		tuiRef = undefined;

@@ -26,7 +26,7 @@
    - 流式思考增量（`thinking_delta`）→ `Thinking`
    - 流式正文增量（`text_delta`）→ `Replying`
    - 流式工具调用（`toolcall_start` / `toolcall_delta`）或 `tool_execution_start` → `Using <工具名>`；工具名为空或缺失时显示 `Using Tool`
-   - 运行中的工具全部结束且尚无下一步骤 → 显示 `Waiting for response`（不计时），直到下一个步骤事件到达
+   - 运行中的工具全部结束且尚无下一步骤 → 显示 `Waiting for response` 并计时，直到下一个步骤事件到达
 2. 计时：显示某步骤起计时，切换显示步骤时归零；同一步骤的连续事件不重置。
 3. 并行工具调用：按开始时间维护运行中工具集合，显示最早开始且尚未结束者；它结束后切到下一个，没有则显示 `Waiting for response`。
 4. 刷新与格式：每 100ms 用 `ctx.ui.setWorkingMessage` 更新文本 `<步骤> · <时长>`。不足 60s 保留一位小数（`15.3s`），达到 60s 后为 `分:秒`（`1:15`）。

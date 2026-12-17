@@ -85,3 +85,18 @@ test("工具开始执行后流式步骤不再回显，最后一个工具结束�
 	tracker.toolEnd("a");
 	assert.equal(tracker.current(), null);
 });
+
+test("等待状态单独计时，被真实步骤替换后不回显", () => {
+	const now = { value: 0 };
+	const tracker = makeTracker(now);
+	tracker.enterWaiting();
+	now.value = 400;
+	assert.deepEqual(tracker.current(), { label: "Waiting for response", elapsedMs: 400 });
+	tracker.streamPhase("thinking");
+	assert.deepEqual(tracker.current(), { label: "Thinking", elapsedMs: 0 });
+	tracker.endStream();
+	assert.equal(tracker.current(), null);
+	tracker.enterWaiting();
+	now.value = 900;
+	assert.deepEqual(tracker.current(), { label: "Waiting for response", elapsedMs: 500 });
+});

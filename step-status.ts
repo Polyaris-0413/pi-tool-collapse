@@ -15,6 +15,8 @@ interface DisplayStep {
 	label: string;
 }
 
+const WAITING_STEP: DisplayStep = { key: "waiting", label: "Waiting for response" };
+
 function toolLabel(name?: string): string {
 	const trimmed = name?.trim();
 	return `Using ${trimmed ? trimmed : "Tool"}`;
@@ -37,6 +39,7 @@ export class StepTracker {
 	private clock: () => number;
 	private running: Array<{ id: string; name?: string }> = [];
 	private stream: DisplayStep | null = null;
+	private waiting = false;
 	private startedKey: string | null = null;
 	private startedAt = 0;
 
@@ -45,6 +48,7 @@ export class StepTracker {
 	}
 
 	streamPhase(phase: StreamPhase, tool?: ToolIdentity): void {
+		this.waiting = false;
 		if (phase === "thinking") this.stream = { key: "thinking", label: "Thinking" };
 		else if (phase === "text") this.stream = { key: "text", label: "Replying" };
 		else this.stream = { key: `tool:${tool?.id ?? ""}`, label: toolLabel(tool?.name) };
@@ -56,8 +60,14 @@ export class StepTracker {
 		this.touch();
 	}
 
+	enterWaiting(): void {
+		this.waiting = true;
+		this.touch();
+	}
+
 	toolStart(id: string, name?: string): void {
 		this.stream = null;
+		this.waiting = false;
 		const existing = this.running.find((tool) => tool.id === id);
 		if (existing) {
 			if (name) existing.name = name;
@@ -75,6 +85,7 @@ export class StepTracker {
 	reset(): void {
 		this.running = [];
 		this.stream = null;
+		this.waiting = false;
 		this.startedKey = null;
 		this.startedAt = 0;
 	}
@@ -88,7 +99,8 @@ export class StepTracker {
 	private displayed(): DisplayStep | null {
 		const first = this.running[0];
 		if (first) return { key: `tool:${first.id}`, label: toolLabel(first.name) };
-		return this.stream;
+		if (this.stream) return this.stream;
+		return this.waiting ? WAITING_STEP : null;
 	}
 
 	private touch(): void {

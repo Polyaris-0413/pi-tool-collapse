@@ -688,7 +688,9 @@ test("working 行跟踪当前步骤与已过时间", (t) => {
 	const harness = createHarness();
 	const { ctx, calls } = mountTuiEditor(harness);
 	harness.handlers.get("turn_start")!({}, ctx);
-	assert.equal(calls.workingMessages.at(-1), "Waiting for response");
+	assert.equal(calls.workingMessages.at(-1), "Waiting for response · 0.0s");
+	t.mock.timers.tick(200);
+	assert.equal(calls.workingMessages.at(-1), "Waiting for response · 0.2s");
 	harness.handlers.get("message_start")!({ message: { role: "assistant", content: [] } }, ctx);
 	harness.handlers.get("message_update")!(
 		{
@@ -705,17 +707,19 @@ test("working 行跟踪当前步骤与已过时间", (t) => {
 	t.mock.timers.tick(1200);
 	assert.equal(calls.workingMessages.at(-1), "Using Bash · 1.2s");
 	harness.handlers.get("tool_execution_end")!({ toolCallId: "t1" }, ctx);
-	assert.equal(calls.workingMessages.at(-1), "Waiting for response");
+	assert.equal(calls.workingMessages.at(-1), "Waiting for response · 0.0s");
+	t.mock.timers.tick(300);
+	assert.equal(calls.workingMessages.at(-1), "Waiting for response · 0.3s");
 });
 
-test("agent_settled 后显示 Waiting for response 并停止计时，会话关闭恢复默认", (t) => {
+test("agent_settled 后恢复 Pi 默认并停止计时，会话关闭同样恢复默认", (t) => {
 	t.mock.timers.enable({ apis: ["setInterval", "Date"] });
 	const harness = createHarness();
 	const { ctx, calls } = mountTuiEditor(harness);
 	harness.handlers.get("tool_execution_start")!({ toolCallId: "t1", toolName: "Read" }, ctx);
 	assert.equal(calls.workingMessages.at(-1), "Using Read · 0.0s");
 	harness.handlers.get("agent_settled")!({}, ctx);
-	assert.equal(calls.workingMessages.at(-1), "Waiting for response");
+	assert.equal(calls.workingMessages.at(-1), undefined);
 	const before = calls.workingMessages.length;
 	t.mock.timers.tick(500);
 	assert.equal(calls.workingMessages.length, before);
