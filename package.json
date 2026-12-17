@@ -1,6 +1,6 @@
 {
   "name": "pi-tool-collapse",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Pi extension that folds each assistant message's thinking and tool calls into one summary line",
   "type": "module",
   "license": "MIT",
