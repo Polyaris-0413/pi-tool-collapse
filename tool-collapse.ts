@@ -14,7 +14,7 @@ import { StepTracker, formatStepStatus } from "./step-status.ts";
 
 export const ENTRY_TYPE = "tool-collapse";
 export const LIVE_REVISION = 2;
-const IDLE_WORKING_MESSAGE = "Waiting for model";
+const IDLE_WORKING_MESSAGE = "Waiting for response";
 const RELOAD_SESSION = Symbol.for("pi-tool-collapse.reloadSession");
 
 // /reload 重建会话时 ctx 尚未就绪，只能沿用旧实例的 sessionManager。
