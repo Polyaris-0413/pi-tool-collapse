@@ -3,7 +3,8 @@
 A [Pi](https://pi.dev) extension that collapses all Thinking and tool calls into a single line.
 
 ## Screenshot
-<img width="265" height="41" alt="{28CB854F-FAED-40B3-B10F-EBD66D7EB4DC}" src="https://github.com/user-attachments/assets/fe5ad17f-4994-4443-aa7a-f326eac4fa5d" />
+
+<img width="495" height="31" alt="cd7510e8c939888dcb3d52f2c58ffb2e" src="https://github.com/user-attachments/assets/93da4006-76f8-427a-a822-43348fffe5b3" />
 
 ## Install
 
