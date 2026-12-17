@@ -14,6 +14,7 @@ import { StepTracker, formatStepStatus } from "./step-status.ts";
 
 export const ENTRY_TYPE = "tool-collapse";
 export const LIVE_REVISION = 2;
+const IDLE_WORKING_MESSAGE = "Waiting for model";
 const RELOAD_SESSION = Symbol.for("pi-tool-collapse.reloadSession");
 
 // /reload 重建会话时 ctx 尚未就绪，只能沿用旧实例的 sessionManager。
@@ -94,7 +95,7 @@ export default function (pi: ExtensionAPI) {
 		const snapshot = stepTracker.current();
 		if (snapshot === null) {
 			stopStepTicker();
-			if (ctxRef?.mode === "tui") ctxRef.ui.setWorkingMessage();
+			if (ctxRef?.mode === "tui") ctxRef.ui.setWorkingMessage(IDLE_WORKING_MESSAGE);
 			return;
 		}
 		if (ctxRef?.mode === "tui") ctxRef.ui.setWorkingMessage(formatStepStatus(snapshot.label, snapshot.elapsedMs));
@@ -204,6 +205,11 @@ export default function (pi: ExtensionAPI) {
 		renderCall: () => new Container(),
 		renderResult: () => new Container(),
 	}));
+
+	pi.on("turn_start", (_event, ctx) => {
+		ctxRef = ctx;
+		renderStep();
+	});
 
 	pi.on("message_start", (event, ctx) => {
 		ctxRef = ctx;

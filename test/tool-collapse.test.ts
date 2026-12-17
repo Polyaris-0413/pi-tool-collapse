@@ -687,6 +687,8 @@ test("working 行跟踪当前步骤与已过时间", (t) => {
 	t.mock.timers.enable({ apis: ["setInterval", "Date"] });
 	const harness = createHarness();
 	const { ctx, calls } = mountTuiEditor(harness);
+	harness.handlers.get("turn_start")!({}, ctx);
+	assert.equal(calls.workingMessages.at(-1), "Waiting for model");
 	harness.handlers.get("message_start")!({ message: { role: "assistant", content: [] } }, ctx);
 	harness.handlers.get("message_update")!(
 		{
@@ -703,17 +705,17 @@ test("working 行跟踪当前步骤与已过时间", (t) => {
 	t.mock.timers.tick(1200);
 	assert.equal(calls.workingMessages.at(-1), "Using Bash · 1.2s");
 	harness.handlers.get("tool_execution_end")!({ toolCallId: "t1" }, ctx);
-	assert.equal(calls.workingMessages.at(-1), undefined);
+	assert.equal(calls.workingMessages.at(-1), "Waiting for model");
 });
 
-test("agent_settled 与会话关闭后恢复默认 Working 并停止计时", (t) => {
+test("agent_settled 后显示 Waiting for model 并停止计时，会话关闭恢复默认", (t) => {
 	t.mock.timers.enable({ apis: ["setInterval", "Date"] });
 	const harness = createHarness();
 	const { ctx, calls } = mountTuiEditor(harness);
 	harness.handlers.get("tool_execution_start")!({ toolCallId: "t1", toolName: "Read" }, ctx);
 	assert.equal(calls.workingMessages.at(-1), "Using Read · 0.0s");
 	harness.handlers.get("agent_settled")!({}, ctx);
-	assert.equal(calls.workingMessages.at(-1), undefined);
+	assert.equal(calls.workingMessages.at(-1), "Waiting for model");
 	const before = calls.workingMessages.length;
 	t.mock.timers.tick(500);
 	assert.equal(calls.workingMessages.length, before);
