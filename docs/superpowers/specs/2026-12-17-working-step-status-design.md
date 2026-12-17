@@ -5,9 +5,9 @@
 长任务运行时，汇总计数无法给出进度感。把 Pi 的 working 行改为显示当前步骤及其已用时间：
 
 ```
-⠋ Thinking · 15.3s
-⠋ Replying · 2.1s
-⠋ Using Write · 3.2s
+Thinking · 15.3s
+Replying · 2.1s
+Using Write · 3.2s
 ```
 
 ## 非目标
@@ -31,7 +31,7 @@
 3. 并行工具调用：按开始时间维护运行中工具集合，显示最早开始且尚未结束者；它结束后切到下一个，没有则显示 `Waiting for response`。
 4. 刷新与格式：每 100ms 用 `ctx.ui.setWorkingMessage` 更新文本 `<步骤> · <时长>`。不足 60s 保留一位小数（`15.3s`），达到 60s 后为 `分:秒`（`1:15`）。
 5. 清理：工具清空、`agent_settled`（Pi 的最终空闲边界，含重试/排队续跑之后）、`session_shutdown`、`/reload` 时停止计时并调用 `ctx.ui.setWorkingMessage()` 恢复 Pi 默认 `Working`，避免残留旧步骤文本。
-6. 颜色与 spinner 沿用 Pi 原生 working 行。
+6. 颜色沿用 Pi 原生 working 行；spinner 帧置空，仅显示步骤文字与计时。
 
 ## 实现位置
 

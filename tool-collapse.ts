@@ -8,6 +8,7 @@ import {
 	normalizeCounts,
 	summarySegments,
 	zeroCounts,
+	type SummaryColors,
 	type TurnCounts,
 } from "./summary.ts";
 import { StepTracker, formatStepStatus } from "./step-status.ts";
@@ -32,7 +33,6 @@ AssistantMessageComponent.prototype.updateContent = function (
 } as AssistantMessageComponent["updateContent"];
 
 type EditorArgs = ConstructorParameters<typeof CustomEditor>;
-type RenderTheme = { fg(token: string, text: string): string };
 type BranchEntry = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>[number];
 
 class CollapseEditor extends CustomEditor {
@@ -53,22 +53,18 @@ class CollapseEditor extends CustomEditor {
 
 class SummaryLine implements Component {
 	readonly readCounts: () => TurnCounts;
-	readonly theme: RenderTheme;
-	readonly pad: number;
+	readonly colors: SummaryColors;
+	readonly text: Text;
 
-	constructor(readCounts: () => TurnCounts, theme: RenderTheme, pad: number) {
+	constructor(readCounts: () => TurnCounts, colors: SummaryColors, pad: number) {
 		this.readCounts = readCounts;
-		this.theme = theme;
-		this.pad = pad;
+		this.colors = colors;
+		this.text = new Text("", pad, 0);
 	}
 
 	render(width: number): readonly string[] {
-		const line = formatSummary(this.readCounts(), {
-			title: (text) => this.theme.fg("muted", text),
-			dim: (text) => this.theme.fg("dim", text),
-		});
-		if (line === "") return [];
-		return new Text(line, this.pad, 0).render(width);
+		this.text.setText(formatSummary(this.readCounts(), this.colors));
+		return this.text.render(width);
 	}
 }
 
@@ -200,7 +196,10 @@ export default function (pi: ExtensionAPI) {
 				if (counts === null) return legacy;
 				return summarySegments(counts).length > 0 ? counts : legacy;
 			},
-			theme,
+			{
+				title: (text) => theme.fg("muted", text),
+				dim: (text) => theme.fg("dim", text),
+			},
 			pi.getSettings().outputPad ?? 1,
 		);
 	});
